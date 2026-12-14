@@ -2,7 +2,7 @@ const BASE_GROW_DURATION_SECONDS = 3600;
 const FAN_BOOST_PERCENT = 12;
 const WATER_PUMP_BOOST_PERCENT = 14;
 const UV_LAMP_BOOST_PERCENT = 24;
-const MAX_BOOSTERS_PER_TYPE = 3;
+const MAX_BOOSTERS_PER_TYPE = 1;
 const MAX_TABLES_PER_ROOM = 6;
 const MAX_BUSHES_PER_TABLE = 6;
 const FIVE_MINUTE_WARNING_SECONDS = 300;
@@ -13,7 +13,6 @@ const EPIC_BAG_VALUE = 6000;
 const LEGENDARY_BAG_VALUE = 8000;
 
 const STORAGE_KEY = "robrun_grow_room_web_state_v1";
-const TESSERACT_CDN_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
 
 function clampBoosterCount(rawCount) {
   const numericValue = Number.parseInt(rawCount, 10);
@@ -170,168 +169,6 @@ function parseMinutesOrClockInput(rawText) {
   return Math.max(1, Math.round(decimalMinutes * 60));
 }
 
-function extractGrowTableHintsFromOcrText(rawOcrText, targetCycleSeconds) {
-  const normalizedText = String(rawOcrText || "").replace(/\s+/g, " ").trim();
-  const loweredText = normalizedText.toLowerCase();
-
-  let remainingSeconds = null;
-  let timeDetectionNote = "";
-
-  const hmsMatch = normalizedText.match(/\b(\d{1,2})\s*:\s*([0-5]\d)\s*:\s*([0-5]\d)\b/);
-  const msMatch = normalizedText.match(/\b(\d{1,2})\s*:\s*([0-5]\d)\b/);
-  const hoursMinutesMatch = loweredText.match(/\b(\d{1,2})\s*h(?:r|rs|our|ours)?\s*(\d{1,2})\s*m(?:in|ins)?\b/);
-  const minutesOnlyMatch = loweredText.match(/\b(\d{1,3})\s*(?:m|min|mins|minute|minutes)\b/);
-  const percentMatch = normalizedText.match(/\b(100|[1-9]?\d)\s*%/);
-
-  if (hmsMatch) {
-    const candidateSeconds =
-      Number.parseInt(hmsMatch[1], 10) * 3600 +
-      Number.parseInt(hmsMatch[2], 10) * 60 +
-      Number.parseInt(hmsMatch[3], 10);
-    if (candidateSeconds > 0 && candidateSeconds <= 86400) {
-      remainingSeconds = candidateSeconds;
-      timeDetectionNote = `Matched clock ${hmsMatch[0]}`;
-    }
-  } else if (msMatch) {
-    const candidateSeconds = Number.parseInt(msMatch[1], 10) * 60 + Number.parseInt(msMatch[2], 10);
-    if (candidateSeconds > 0 && candidateSeconds <= 7200) {
-      remainingSeconds = candidateSeconds;
-      timeDetectionNote = `Matched timer ${msMatch[0]}`;
-    }
-  } else if (hoursMinutesMatch) {
-    const candidateSeconds =
-      Number.parseInt(hoursMinutesMatch[1], 10) * 3600 + Number.parseInt(hoursMinutesMatch[2], 10) * 60;
-    if (candidateSeconds > 0 && candidateSeconds <= 86400) {
-      remainingSeconds = candidateSeconds;
-      timeDetectionNote = `Matched duration ${hoursMinutesMatch[0]}`;
-    }
-  } else if (minutesOnlyMatch) {
-    const candidateMinutes = Number.parseInt(minutesOnlyMatch[1], 10);
-    if (candidateMinutes > 0 && candidateMinutes <= 240) {
-      remainingSeconds = candidateMinutes * 60;
-      timeDetectionNote = `Matched ${candidateMinutes}m`;
-    }
-  } else if (percentMatch) {
-    const progressPercent = Number.parseInt(percentMatch[1], 10);
-    if (progressPercent >= 0 && progressPercent < 100) {
-      const safeCycle = Math.max(MINIMUM_CYCLE_SECONDS, Number(targetCycleSeconds) || BASE_GROW_DURATION_SECONDS);
-      remainingSeconds = Math.max(1, Math.round(safeCycle * (1 - progressPercent / 100)));
-      timeDetectionNote = `Converted ${progressPercent}% progress using target table cycle`;
-    }
-  }
-
-  let detectedFans = 0;
-  let detectedPumps = 0;
-  let detectedUvs = 0;
-
-  const textWithoutClocks = loweredText
-    .replace(/\b\d{1,2}\s*:\s*[0-5]\d(?:\s*:\s*[0-5]\d)?\b/g, " ")
-    .replace(/\b(?:100|[1-9]?\d)\s*%/g, " ");
-
-  const fanCountMatch = textWithoutClocks.match(/\b([1-3])\s*(?:x\s*)?fans?\b|\bfans?\s*(?:x\s*)?([1-3])\b/);
-  if (fanCountMatch) {
-    detectedFans = clampBoosterCount(fanCountMatch[1] || fanCountMatch[2]);
-  } else if (/\bfans?\b/.test(textWithoutClocks)) {
-    detectedFans = 1;
-  }
-
-  const pumpCountMatch = textWithoutClocks.match(
-    /\b([1-3])\s*(?:x\s*)?(?:water\s*)?pumps?\b|\b(?:water\s*)?pumps?\s*(?:x\s*)?([1-3])\b/
-  );
-  if (pumpCountMatch) {
-    detectedPumps = clampBoosterCount(pumpCountMatch[1] || pumpCountMatch[2]);
-  } else if (/\b(?:water\s*pumps?|pumps?)\b/.test(textWithoutClocks)) {
-    detectedPumps = 1;
-  }
-
-  const uvCountMatch = textWithoutClocks.match(
-    /\b([1-3])\s*(?:x\s*)?uv(?:\s*lamps?|\s*lights?)?\b|\buv(?:\s*lamps?|\s*lights?)?\s*(?:x\s*)?([1-3])\b/
-  );
-  if (uvCountMatch) {
-    detectedUvs = clampBoosterCount(uvCountMatch[1] || uvCountMatch[2]);
-  } else if (/\buv\b/.test(textWithoutClocks)) {
-    detectedUvs = 1;
-  }
-
-  let textRarityHint = null;
-  if (/\b(?:legendary|gold)\b/.test(loweredText)) {
-    textRarityHint = "gold";
-  } else if (/\b(?:epic|purple)\b/.test(loweredText)) {
-    textRarityHint = "purple";
-  } else if (/\b(?:uncommon|green)\b/.test(loweredText)) {
-    textRarityHint = "green";
-  }
-
-  return {
-    remainingSeconds,
-    timeDetectionNote,
-    detectedFans,
-    detectedPumps,
-    detectedUvs,
-    hasBoosterHints: detectedFans > 0 || detectedPumps > 0 || detectedUvs > 0,
-    textRarityHint,
-    normalizedText,
-  };
-}
-
-function detectDominantBushColorFromRgba(pixelBytes) {
-  let greenVotes = 0;
-  let purpleVotes = 0;
-  let goldVotes = 0;
-
-  // Sample every 4th pixel for fast local scan on large screenshots
-  for (let offset = 0; offset < pixelBytes.length; offset += 16) {
-    const red = pixelBytes[offset] / 255;
-    const green = pixelBytes[offset + 1] / 255;
-    const blue = pixelBytes[offset + 2] / 255;
-
-    const maxChannel = Math.max(red, green, blue);
-    const minChannel = Math.min(red, green, blue);
-    const chroma = maxChannel - minChannel;
-    if (maxChannel < 0.25 || chroma < 0.18) {
-      continue;
-    }
-
-    const saturation = chroma / maxChannel;
-    if (saturation < 0.35) {
-      continue;
-    }
-
-    let hueDegrees = 0;
-    if (maxChannel === red) {
-      hueDegrees = ((green - blue) / chroma) % 6;
-    } else if (maxChannel === green) {
-      hueDegrees = (blue - red) / chroma + 2;
-    } else {
-      hueDegrees = (red - green) / chroma + 4;
-    }
-    hueDegrees *= 60;
-    if (hueDegrees < 0) {
-      hueDegrees += 360;
-    }
-
-    if (hueDegrees >= 85 && hueDegrees <= 155) {
-      greenVotes += 1;
-    } else if (hueDegrees >= 255 && hueDegrees <= 310) {
-      purpleVotes += 1;
-    } else if (hueDegrees >= 32 && hueDegrees <= 62) {
-      goldVotes += 1;
-    }
-  }
-
-  const totalVotes = greenVotes + purpleVotes + goldVotes;
-  if (totalVotes < 25) {
-    return null;
-  }
-  if (goldVotes >= greenVotes && goldVotes >= purpleVotes) {
-    return "gold";
-  }
-  if (purpleVotes >= greenVotes && purpleVotes >= goldVotes) {
-    return "purple";
-  }
-  return "green";
-}
-
 function isValidDiscordWebhookUrl(rawUrl) {
   const trimmed = String(rawUrl || "").trim();
   if (!trimmed) {
@@ -384,13 +221,6 @@ if (typeof document !== "undefined") {
   let roomState = loadRoomStateFromStorage();
   let openSyncTableNumber = null;
   let openCustomTableNumber = null;
-
-  let loadedScannerImage = null;
-  let cropRegionNormalized = null;
-  let isDraggingCrop = false;
-  let dragStartPoint = null;
-  let activeScreenStream = null;
-  let tesseractScriptPromise = null;
   let statusBannerTimeoutId = null;
 
   const tablesRackElement = document.getElementById("tablesRack");
@@ -407,34 +237,6 @@ if (typeof document !== "undefined") {
   const formulaToggleButton = document.getElementById("formulaToggleButton");
   const warningToggleButton = document.getElementById("warningToggleButton");
   const soundToggleButton = document.getElementById("soundToggleButton");
-
-  const scanTargetTableSelect = document.getElementById("scanTargetTableSelect");
-  const pasteHintButton = document.getElementById("pasteHintButton");
-  const imageFileInput = document.getElementById("imageFileInput");
-  const startScreenCaptureButton = document.getElementById("startScreenCaptureButton");
-  const liveCaptureControls = document.getElementById("liveCaptureControls");
-  const liveScreenVideo = document.getElementById("liveScreenVideo");
-  const snapshotScreenButton = document.getElementById("snapshotScreenButton");
-  const stopScreenCaptureButton = document.getElementById("stopScreenCaptureButton");
-  const scannerStage = document.getElementById("scannerStage");
-  const scannerPlaceholder = document.getElementById("scannerPlaceholder");
-  const scannerCanvas = document.getElementById("scannerCanvas");
-  const scannerRunRow = document.getElementById("scannerRunRow");
-  const runOcrScanButton = document.getElementById("runOcrScanButton");
-  const clearCropButton = document.getElementById("clearCropButton");
-  const clearScannerImageButton = document.getElementById("clearScannerImageButton");
-  const scannerProgressText = document.getElementById("scannerProgressText");
-
-  const scanReviewForm = document.getElementById("scanReviewForm");
-  const scanRawSummary = document.getElementById("scanRawSummary");
-  const reviewRemainingTimeInput = document.getElementById("reviewRemainingTimeInput");
-  const reviewBushColorSelect = document.getElementById("reviewBushColorSelect");
-  const reviewBushCountInput = document.getElementById("reviewBushCountInput");
-  const reviewFanCountInput = document.getElementById("reviewFanCountInput");
-  const reviewPumpCountInput = document.getElementById("reviewPumpCountInput");
-  const reviewUvCountInput = document.getElementById("reviewUvCountInput");
-  const reviewApplyBoostersCheckbox = document.getElementById("reviewApplyBoostersCheckbox");
-  const cancelScanReviewButton = document.getElementById("cancelScanReviewButton");
 
   const notorietyBonusInput = document.getElementById("notorietyBonusInput");
   const enableBrowserAlertsButton = document.getElementById("enableBrowserAlertsButton");
@@ -460,6 +262,9 @@ if (typeof document !== "undefined") {
         tables: parsed.tables.slice(0, MAX_TABLES_PER_ROOM).map((table, index) => ({
           ...createEmptyTableRecord(index + 1),
           ...table,
+          fanCount: clampBoosterCount(table.fanCount),
+          waterPumpCount: clampBoosterCount(table.waterPumpCount),
+          uvLampCount: clampBoosterCount(table.uvLampCount),
         })),
       };
     } catch {
@@ -639,20 +444,6 @@ if (typeof document !== "undefined") {
     }
   }
 
-  function updateScanTargetSelect() {
-    const previousSelection = Number.parseInt(scanTargetTableSelect.value, 10);
-    scanTargetTableSelect.innerHTML = "";
-    roomState.tables.forEach((tableRecord) => {
-      const optionElement = document.createElement("option");
-      optionElement.value = String(tableRecord.tableNumber);
-      optionElement.textContent = `Table ${tableRecord.tableNumber}`;
-      scanTargetTableSelect.appendChild(optionElement);
-    });
-    if (roomState.tables.some((table) => table.tableNumber === previousSelection)) {
-      scanTargetTableSelect.value = String(previousSelection);
-    }
-  }
-
   function renderHarvestLog() {
     harvestCountBadge.textContent = `${roomState.totalHarvestCount} total`;
     harvestLogList.innerHTML = "";
@@ -781,19 +572,19 @@ if (typeof document !== "undefined") {
         }
 
         <div>
-          <p class="sub-label">Boosters on Table ${tableRecord.tableNumber} (tap to cycle 0–3)</p>
+          <p class="sub-label">Boosters on Table ${tableRecord.tableNumber} (1 max each)</p>
           <div class="boosters-row">
             <button type="button" class="booster-toggle-button ${tableRecord.fanCount > 0 ? "is-active" : ""}" data-action="cycle-fan" data-table="${tableRecord.tableNumber}">
-              <span class="booster-name">Fans</span>
-              <span class="booster-count tabular-number">${tableRecord.fanCount}/3 (+${tableRecord.fanCount * FAN_BOOST_PERCENT}%)</span>
+              <span class="booster-name">Fan</span>
+              <span class="booster-count tabular-number">${tableRecord.fanCount > 0 ? "On (+12%)" : "Off"}</span>
             </button>
             <button type="button" class="booster-toggle-button ${tableRecord.waterPumpCount > 0 ? "is-active" : ""}" data-action="cycle-pump" data-table="${tableRecord.tableNumber}">
-              <span class="booster-name">Pumps</span>
-              <span class="booster-count tabular-number">${tableRecord.waterPumpCount}/3 (+${tableRecord.waterPumpCount * WATER_PUMP_BOOST_PERCENT}%)</span>
+              <span class="booster-name">Water pump</span>
+              <span class="booster-count tabular-number">${tableRecord.waterPumpCount > 0 ? "On (+14%)" : "Off"}</span>
             </button>
             <button type="button" class="booster-toggle-button is-uv ${tableRecord.uvLampCount > 0 ? "is-active" : ""}" data-action="cycle-uv" data-table="${tableRecord.tableNumber}">
-              <span class="booster-name">UV lamps</span>
-              <span class="booster-count tabular-number">${tableRecord.uvLampCount}/3 (+${tableRecord.uvLampCount * UV_LAMP_BOOST_PERCENT}%)</span>
+              <span class="booster-name">UV lamp</span>
+              <span class="booster-count tabular-number">${tableRecord.uvLampCount > 0 ? "On (+24%)" : "Off"}</span>
             </button>
           </div>
         </div>
@@ -969,12 +760,10 @@ if (typeof document !== "undefined") {
 
   function renderEntirePage() {
     updateSettingsControls();
-    updateScanTargetSelect();
     renderTablesRack();
     renderHarvestLog();
   }
 
-  // --- Room and Table Button Events ---
   tablesRackElement.addEventListener("click", (clickEvent) => {
     const actionButton = clickEvent.target.closest("[data-action]");
     if (!actionButton) {
@@ -1033,13 +822,13 @@ if (typeof document !== "undefined") {
         showStatusBanner(`Set Table ${tableNumber} custom cycle to ${formatDurationShort(parsedSeconds)}.`);
       }
     } else if (actionName === "cycle-fan") {
-      tableRecord.fanCount = (clampBoosterCount(tableRecord.fanCount) + 1) % (MAX_BOOSTERS_PER_TYPE + 1);
+      tableRecord.fanCount = tableRecord.fanCount > 0 ? 0 : 1;
       tableRecord.customDurationMinutes = null;
     } else if (actionName === "cycle-pump") {
-      tableRecord.waterPumpCount = (clampBoosterCount(tableRecord.waterPumpCount) + 1) % (MAX_BOOSTERS_PER_TYPE + 1);
+      tableRecord.waterPumpCount = tableRecord.waterPumpCount > 0 ? 0 : 1;
       tableRecord.customDurationMinutes = null;
     } else if (actionName === "cycle-uv") {
-      tableRecord.uvLampCount = (clampBoosterCount(tableRecord.uvLampCount) + 1) % (MAX_BOOSTERS_PER_TYPE + 1);
+      tableRecord.uvLampCount = tableRecord.uvLampCount > 0 ? 0 : 1;
       tableRecord.customDurationMinutes = null;
     } else if (actionName === "bush-delta") {
       const rarityField = actionButton.dataset.rarity;
@@ -1196,406 +985,6 @@ if (typeof document !== "undefined") {
     showStatusBanner("Wipe reset complete. Tables, boosters, and bush counts were preserved.");
   });
 
-  // --- Scanner: Image Loading, Crop Canvas, Live Screen Capture, and Local OCR ---
-  function drawScannerCanvas() {
-    if (!loadedScannerImage) {
-      scannerCanvas.hidden = true;
-      scannerPlaceholder.hidden = false;
-      scannerRunRow.hidden = true;
-      return;
-    }
-
-    const maxPreviewWidth = 520;
-    const scaleFactor = Math.min(1, maxPreviewWidth / loadedScannerImage.width);
-    const canvasWidth = Math.max(1, Math.round(loadedScannerImage.width * scaleFactor));
-    const canvasHeight = Math.max(1, Math.round(loadedScannerImage.height * scaleFactor));
-
-    scannerCanvas.width = canvasWidth;
-    scannerCanvas.height = canvasHeight;
-    scannerCanvas.hidden = false;
-    scannerPlaceholder.hidden = true;
-    scannerRunRow.hidden = false;
-
-    const context = scannerCanvas.getContext("2d");
-    context.clearRect(0, 0, canvasWidth, canvasHeight);
-    context.drawImage(loadedScannerImage, 0, 0, canvasWidth, canvasHeight);
-
-    if (cropRegionNormalized) {
-      const rectX = cropRegionNormalized.x * canvasWidth;
-      const rectY = cropRegionNormalized.y * canvasHeight;
-      const rectW = cropRegionNormalized.w * canvasWidth;
-      const rectH = cropRegionNormalized.h * canvasHeight;
-
-      context.fillStyle = "rgba(10, 14, 12, 0.48)";
-      context.fillRect(0, 0, canvasWidth, canvasHeight);
-      context.drawImage(
-        loadedScannerImage,
-        cropRegionNormalized.x * loadedScannerImage.width,
-        cropRegionNormalized.y * loadedScannerImage.height,
-        cropRegionNormalized.w * loadedScannerImage.width,
-        cropRegionNormalized.h * loadedScannerImage.height,
-        rectX,
-        rectY,
-        rectW,
-        rectH
-      );
-      context.strokeStyle = "#e6a93c";
-      context.lineWidth = 2;
-      context.strokeRect(rectX, rectY, rectW, rectH);
-    }
-  }
-
-  function loadImageBlobIntoScanner(imageBlob) {
-    const objectUrl = URL.createObjectURL(imageBlob);
-    const previewImage = new Image();
-    previewImage.onload = () => {
-      URL.revokeObjectURL(objectUrl);
-      loadedScannerImage = previewImage;
-      cropRegionNormalized = null;
-      scanReviewForm.hidden = true;
-      scannerProgressText.hidden = true;
-      drawScannerCanvas();
-      showStatusBanner("Image loaded. Drag to crop the timer area if needed, then click Scan image.");
-    };
-    previewImage.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      showStatusBanner("Could not read that image file.", "error");
-    };
-    previewImage.src = objectUrl;
-  }
-
-  function getPointerNormalizedCoords(pointerEvent) {
-    const bounds = scannerCanvas.getBoundingClientRect();
-    const clampedX = Math.max(0, Math.min(1, (pointerEvent.clientX - bounds.left) / bounds.width));
-    const clampedY = Math.max(0, Math.min(1, (pointerEvent.clientY - bounds.top) / bounds.height));
-    return { x: clampedX, y: clampedY };
-  }
-
-  scannerCanvas.addEventListener("pointerdown", (pointerEvent) => {
-    if (!loadedScannerImage) {
-      return;
-    }
-    scannerCanvas.setPointerCapture(pointerEvent.pointerId);
-    isDraggingCrop = true;
-    dragStartPoint = getPointerNormalizedCoords(pointerEvent);
-    cropRegionNormalized = null;
-    drawScannerCanvas();
-  });
-
-  scannerCanvas.addEventListener("pointermove", (pointerEvent) => {
-    if (!isDraggingCrop || !dragStartPoint) {
-      return;
-    }
-    const currentPoint = getPointerNormalizedCoords(pointerEvent);
-    const minX = Math.min(dragStartPoint.x, currentPoint.x);
-    const minY = Math.min(dragStartPoint.y, currentPoint.y);
-    const width = Math.abs(currentPoint.x - dragStartPoint.x);
-    const height = Math.abs(currentPoint.y - dragStartPoint.y);
-
-    if (width > 0.02 && height > 0.02) {
-      cropRegionNormalized = { x: minX, y: minY, w: width, h: height };
-      drawScannerCanvas();
-    }
-  });
-
-  scannerCanvas.addEventListener("pointerup", () => {
-    isDraggingCrop = false;
-    dragStartPoint = null;
-  });
-
-  window.addEventListener("paste", (pasteEvent) => {
-    const clipboardItems = pasteEvent.clipboardData ? pasteEvent.clipboardData.items : [];
-    for (const item of clipboardItems) {
-      if (item.type && item.type.startsWith("image/")) {
-        const pastedFile = item.getAsFile();
-        if (pastedFile) {
-          loadImageBlobIntoScanner(pastedFile);
-          return;
-        }
-      }
-    }
-  });
-
-  pasteHintButton.addEventListener("click", async () => {
-    if (navigator.clipboard && navigator.clipboard.read) {
-      try {
-        const clipboardContents = await navigator.clipboard.read();
-        for (const clipboardItem of clipboardContents) {
-          const imageType = clipboardItem.types.find((typeName) => typeName.startsWith("image/"));
-          if (imageType) {
-            const imageBlob = await clipboardItem.getType(imageType);
-            loadImageBlobIntoScanner(imageBlob);
-            return;
-          }
-        }
-        showStatusBanner("No image found on your clipboard. Take a screenshot first, then press Ctrl+V.", "warning");
-        return;
-      } catch {
-        // Fall back to standard Ctrl+V hint if browser requires manual paste
-      }
-    }
-    showStatusBanner("Take a screenshot (Win+Shift+S), click anywhere on this page, and press Ctrl+V.");
-  });
-
-  imageFileInput.addEventListener("change", () => {
-    const selectedFile = imageFileInput.files && imageFileInput.files[0];
-    if (selectedFile) {
-      loadImageBlobIntoScanner(selectedFile);
-      imageFileInput.value = "";
-    }
-  });
-
-  scannerStage.addEventListener("dragover", (dragEvent) => {
-    dragEvent.preventDefault();
-  });
-
-  scannerStage.addEventListener("drop", (dropEvent) => {
-    dropEvent.preventDefault();
-    const droppedFile = dropEvent.dataTransfer && dropEvent.dataTransfer.files[0];
-    if (droppedFile && droppedFile.type.startsWith("image/")) {
-      loadImageBlobIntoScanner(droppedFile);
-    }
-  });
-
-  function stopActiveScreenCapture() {
-    if (activeScreenStream) {
-      activeScreenStream.getTracks().forEach((track) => track.stop());
-      activeScreenStream = null;
-    }
-    liveScreenVideo.srcObject = null;
-    liveCaptureControls.hidden = true;
-  }
-
-  startScreenCaptureButton.addEventListener("click", async () => {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
-      showStatusBanner(
-        "Live screen capture needs HTTPS (Vercel) or localhost on desktop. Use Paste (Ctrl+V) or Upload photo instead.",
-        "warning"
-      );
-      return;
-    }
-    try {
-      stopActiveScreenCapture();
-      activeScreenStream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 10, max: 15 } },
-        audio: false,
-      });
-      liveScreenVideo.srcObject = activeScreenStream;
-      liveCaptureControls.hidden = false;
-      activeScreenStream.getVideoTracks()[0].addEventListener("ended", () => {
-        stopActiveScreenCapture();
-      });
-      showStatusBanner("Screen share active. Click Grab frame from screen whenever you're looking at your Grow Table.");
-    } catch {
-      showStatusBanner("Screen share canceled or blocked by browser permissions.", "warning");
-    }
-  });
-
-  snapshotScreenButton.addEventListener("click", () => {
-    if (!activeScreenStream || !liveScreenVideo.videoWidth) {
-      showStatusBanner("Waiting for video frame from screen share...", "warning");
-      return;
-    }
-    const grabCanvas = document.createElement("canvas");
-    grabCanvas.width = liveScreenVideo.videoWidth;
-    grabCanvas.height = liveScreenVideo.videoHeight;
-    grabCanvas.getContext("2d").drawImage(liveScreenVideo, 0, 0);
-    grabCanvas.toBlob((frameBlob) => {
-      if (frameBlob) {
-        loadImageBlobIntoScanner(frameBlob);
-      }
-    }, "image/png");
-  });
-
-  stopScreenCaptureButton.addEventListener("click", () => {
-    stopActiveScreenCapture();
-    showStatusBanner("Stopped screen share.");
-  });
-
-  clearCropButton.addEventListener("click", () => {
-    cropRegionNormalized = null;
-    drawScannerCanvas();
-  });
-
-  clearScannerImageButton.addEventListener("click", () => {
-    loadedScannerImage = null;
-    cropRegionNormalized = null;
-    scanReviewForm.hidden = true;
-    scannerProgressText.hidden = true;
-    drawScannerCanvas();
-  });
-
-  function ensureTesseractLoaded() {
-    if (window.Tesseract) {
-      return Promise.resolve(window.Tesseract);
-    }
-    if (tesseractScriptPromise) {
-      return tesseractScriptPromise;
-    }
-    tesseractScriptPromise = new Promise((resolve, reject) => {
-      const scriptElement = document.createElement("script");
-      scriptElement.src = TESSERACT_CDN_URL;
-      scriptElement.onload = () => {
-        if (window.Tesseract) {
-          resolve(window.Tesseract);
-        } else {
-          reject(new Error("OCR library did not initialize."));
-        }
-      };
-      scriptElement.onerror = () => reject(new Error("Failed to load in-browser OCR library."));
-      document.head.appendChild(scriptElement);
-    });
-    return tesseractScriptPromise;
-  }
-
-  function buildCroppedCanvasesForScan() {
-    const sourceX = cropRegionNormalized ? Math.round(cropRegionNormalized.x * loadedScannerImage.width) : 0;
-    const sourceY = cropRegionNormalized ? Math.round(cropRegionNormalized.y * loadedScannerImage.height) : 0;
-    const sourceW = cropRegionNormalized
-      ? Math.max(10, Math.round(cropRegionNormalized.w * loadedScannerImage.width))
-      : loadedScannerImage.width;
-    const sourceH = cropRegionNormalized
-      ? Math.max(10, Math.round(cropRegionNormalized.h * loadedScannerImage.height))
-      : loadedScannerImage.height;
-
-    const colorCanvas = document.createElement("canvas");
-    colorCanvas.width = sourceW;
-    colorCanvas.height = sourceH;
-    const colorContext = colorCanvas.getContext("2d");
-    colorContext.drawImage(loadedScannerImage, sourceX, sourceY, sourceW, sourceH, 0, 0, sourceW, sourceH);
-
-    // Upscale and increase contrast for OCR readability on dark game UIs
-    const upscaleFactor = sourceW < 700 ? 2 : 1;
-    const ocrCanvas = document.createElement("canvas");
-    ocrCanvas.width = sourceW * upscaleFactor;
-    ocrCanvas.height = sourceH * upscaleFactor;
-    const ocrContext = ocrCanvas.getContext("2d");
-    ocrContext.filter = "grayscale(100%) contrast(175%)";
-    ocrContext.drawImage(colorCanvas, 0, 0, ocrCanvas.width, ocrCanvas.height);
-
-    return { colorCanvas, ocrCanvas };
-  }
-
-  runOcrScanButton.addEventListener("click", async () => {
-    if (!loadedScannerImage) {
-      return;
-    }
-    runOcrScanButton.disabled = true;
-    scannerProgressText.hidden = false;
-    scannerProgressText.textContent = "Loading local OCR engine (first scan takes a few seconds)...";
-
-    try {
-      const { colorCanvas, ocrCanvas } = buildCroppedCanvasesForScan();
-      const colorPixels = colorCanvas
-        .getContext("2d")
-        .getImageData(0, 0, colorCanvas.width, colorCanvas.height).data;
-      const dominantColorHint = detectDominantBushColorFromRgba(colorPixels);
-
-      const targetTableNumber = Number.parseInt(scanTargetTableSelect.value, 10) || 1;
-      const targetTable = findTableByNumber(targetTableNumber) || roomState.tables[0];
-      const { cycleSeconds } = getTableCycleAndProfit(targetTable);
-
-      const TesseractLib = await ensureTesseractLoaded();
-      const ocrResult = await TesseractLib.recognize(ocrCanvas, "eng", {
-        logger: (progressInfo) => {
-          if (progressInfo.status === "recognizing text") {
-            const percentDone = Math.round((progressInfo.progress || 0) * 100);
-            scannerProgressText.textContent = `Scanning image locally... ${percentDone}%`;
-          }
-        },
-      });
-
-      const rawText = ocrResult && ocrResult.data ? ocrResult.data.text : "";
-      const extractedHints = extractGrowTableHintsFromOcrText(rawText, cycleSeconds);
-      const chosenColorHint = extractedHints.textRarityHint || dominantColorHint || "keep";
-
-      reviewRemainingTimeInput.value = extractedHints.remainingSeconds
-        ? formatClockCountdown(extractedHints.remainingSeconds)
-        : "";
-      reviewBushColorSelect.value = chosenColorHint;
-      reviewBushCountInput.value = "6";
-      reviewFanCountInput.value = String(extractedHints.detectedFans);
-      reviewPumpCountInput.value = String(extractedHints.detectedPumps);
-      reviewUvCountInput.value = String(extractedHints.detectedUvs);
-      reviewApplyBoostersCheckbox.checked = extractedHints.hasBoosterHints;
-
-      const summaryBits = [];
-      summaryBits.push(extractedHints.timeDetectionNote || "No timer text found — type time manually below");
-      if (chosenColorHint !== "keep") {
-        summaryBits.push(`Color hint: ${chosenColorHint}`);
-      }
-      if (extractedHints.hasBoosterHints) {
-        summaryBits.push(
-          `Boosters found: ${extractedHints.detectedFans}F / ${extractedHints.detectedPumps}P / ${extractedHints.detectedUvs}UV`
-        );
-      }
-      scanRawSummary.textContent = summaryBits.join(" | ");
-      scanReviewForm.hidden = false;
-      scannerProgressText.hidden = true;
-    } catch (scanError) {
-      scannerProgressText.hidden = true;
-      showStatusBanner(
-        `Local scan could not finish (${scanError.message}). You can still sync the timer manually on the table.`,
-        "error"
-      );
-    } finally {
-      runOcrScanButton.disabled = false;
-    }
-  });
-
-  scanReviewForm.addEventListener("submit", (submitEvent) => {
-    submitEvent.preventDefault();
-    const targetTableNumber = Number.parseInt(scanTargetTableSelect.value, 10);
-    const targetTable = findTableByNumber(targetTableNumber);
-    if (!targetTable) {
-      return;
-    }
-
-    const appliedUpdates = [];
-
-    if (reviewApplyBoostersCheckbox.checked) {
-      targetTable.fanCount = clampBoosterCount(reviewFanCountInput.value);
-      targetTable.waterPumpCount = clampBoosterCount(reviewPumpCountInput.value);
-      targetTable.uvLampCount = clampBoosterCount(reviewUvCountInput.value);
-      targetTable.customDurationMinutes = null;
-      appliedUpdates.push("boosters");
-    }
-
-    const chosenBushColor = reviewBushColorSelect.value;
-    if (chosenBushColor !== "keep") {
-      const bushCount = Math.max(1, Math.min(MAX_BUSHES_PER_TABLE, Number.parseInt(reviewBushCountInput.value, 10) || 6));
-      targetTable.uncommonBushCount = chosenBushColor === "green" ? bushCount : 0;
-      targetTable.epicBushCount = chosenBushColor === "purple" ? bushCount : 0;
-      targetTable.legendaryBushCount = chosenBushColor === "gold" ? bushCount : 0;
-      appliedUpdates.push(`${bushCount} ${chosenBushColor} bushes`);
-    }
-
-    const timeInputText = reviewRemainingTimeInput.value.trim();
-    if (timeInputText) {
-      const parsedRemainingSeconds = parseMinutesOrClockInput(timeInputText);
-      if (!parsedRemainingSeconds) {
-        showStatusBanner("Enter a valid time remaining like 24:30 or 18 (or leave blank to keep timer).", "error");
-        return;
-      }
-      startTableTimer(targetTable, parsedRemainingSeconds);
-      appliedUpdates.push(`timer (${formatClockCountdown(parsedRemainingSeconds)})`);
-    }
-
-    if (!appliedUpdates.length) {
-      showStatusBanner("Nothing selected to apply. Enter a time, color, or check boosters.", "warning");
-      return;
-    }
-
-    saveRoomStateToStorage();
-    renderEntirePage();
-    scanReviewForm.hidden = true;
-    showStatusBanner(`Applied to Table ${targetTable.tableNumber}: ${appliedUpdates.join(", ")}.`);
-  });
-
-  cancelScanReviewButton.addEventListener("click", () => {
-    scanReviewForm.hidden = true;
-  });
-
   renderEntirePage();
   window.setInterval(updateLiveCountdownsAndMetrics, 1000);
 }
@@ -1605,8 +994,6 @@ if (typeof module !== "undefined" && module.exports) {
     calculateGrowCycleSeconds,
     calculateTableProfitEstimates,
     parseMinutesOrClockInput,
-    extractGrowTableHintsFromOcrText,
-    detectDominantBushColorFromRgba,
     isValidDiscordWebhookUrl,
     formatDurationShort,
     formatClockCountdown,
