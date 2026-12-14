@@ -1099,6 +1099,21 @@ button:disabled {
   gap: 10px;
 }
 
+.railway-feedback-note {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--chlorophyll-accent);
+}
+
+.railway-feedback-note.is-warning {
+  color: #8f5706;
+}
+
+.railway-feedback-note.is-error {
+  color: var(--danger-red);
+}
+
 /* Responsive breakpoints */
 
 @media (max-width: 1080px) {

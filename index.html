@@ -128,11 +128,12 @@
             <span class="table-status-pill" id="railwayStatusPill">Local only</span>
           </div>
 
-          <form class="railway-connect-form" id="railwayConnectForm">
+          <form class="railway-connect-form" id="railwayConnectForm" novalidate>
             <label for="railwayUrlInput">
               Railway public URL (use .up.railway.app, not .railway.internal)
               <input
-                type="url"
+                type="text"
+                inputmode="url"
                 id="railwayUrlInput"
                 placeholder="https://your-bot.up.railway.app"
                 autocomplete="off"
@@ -163,6 +164,7 @@
               <button type="button" class="button-secondary button-compact" id="railwaySyncNowButton" hidden>Refresh</button>
               <button type="button" class="button-ghost button-compact" id="railwayDisconnectButton" hidden>Disconnect</button>
             </div>
+            <p class="railway-feedback-note" id="railwayFeedbackNote" role="status" aria-live="polite" hidden></p>
           </form>
 
           <label class="railway-farm-picker" id="railwayFarmPickerRow" for="railwayFarmSelect" hidden>

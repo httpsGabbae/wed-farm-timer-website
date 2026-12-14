@@ -684,6 +684,7 @@ if (typeof document !== "undefined") {
   const railwayConnectButton = document.getElementById("railwayConnectButton");
   const railwaySyncNowButton = document.getElementById("railwaySyncNowButton");
   const railwayDisconnectButton = document.getElementById("railwayDisconnectButton");
+  const railwayFeedbackNote = document.getElementById("railwayFeedbackNote");
   const railwayFarmPickerRow = document.getElementById("railwayFarmPickerRow");
   const railwayFarmSelect = document.getElementById("railwayFarmSelect");
 
@@ -833,31 +834,50 @@ if (typeof document !== "undefined") {
     return parsedJson;
   }
 
+  function showRailwayFeedback(messageText, tone = "success") {
+    railwayFeedbackNote.textContent = messageText;
+    railwayFeedbackNote.className = "railway-feedback-note";
+    if (tone === "warning") {
+      railwayFeedbackNote.classList.add("is-warning");
+    } else if (tone === "error") {
+      railwayFeedbackNote.classList.add("is-error");
+    }
+    railwayFeedbackNote.hidden = false;
+  }
+
   async function connectToRailwayBot(silentOnStartup = false) {
     const normalized = normalizeRailwayApiUrl(railwayConfig.apiUrl);
     if (normalized.error) {
       if (!silentOnStartup) {
+        showRailwayFeedback(normalized.error, "error");
         showStatusBanner(normalized.error, "error");
       }
       return false;
     }
     if (!railwayConfig.passcode.trim()) {
+      const missingPasscodeMsg = "Enter the WEB_SYNC_PASSCODE you configured in Railway Variables.";
       if (!silentOnStartup) {
-        showStatusBanner("Enter the WEB_SYNC_PASSCODE you configured in Railway Variables.", "error");
+        showRailwayFeedback(missingPasscodeMsg, "error");
+        showStatusBanner(missingPasscodeMsg, "error");
       }
       return false;
     }
 
     railwayConfig.apiUrl = normalized.url;
     railwayConnectButton.disabled = true;
+    if (!silentOnStartup) {
+      showRailwayFeedback("Connecting to Railway...", "warning");
+    }
     try {
       const listResponse = await callRailwayApi("/api/farms", "GET");
       availableRailwayFarms = Array.isArray(listResponse.farms) ? listResponse.farms : [];
       if (availableRailwayFarms.length === 0) {
         isConnectedToRailway = false;
         updateRailwayConnectionUi();
+        const emptyFarmsMsg = "Connected to Railway, but no farms exist yet. Run /farm-create in Discord first.";
         if (!silentOnStartup) {
-          showStatusBanner("Connected to Railway, but no farms exist yet. Run /farm-create in Discord first.", "warning");
+          showRailwayFeedback(emptyFarmsMsg, "warning");
+          showStatusBanner(emptyFarmsMsg, "warning");
         }
         return false;
       }
@@ -870,15 +890,19 @@ if (typeof document !== "undefined") {
       saveRailwayConfigToStorage();
       updateRailwayConnectionUi();
       applyRailwayFarmPayload(farmPayload);
+      const connectedMsg = `Synced live with "${farmPayload.farmName}" — Discord alerts run 24/7.`;
+      showRailwayFeedback(connectedMsg, "success");
       if (!silentOnStartup) {
-        showStatusBanner(`Synced live with "${farmPayload.farmName}" on Railway — Discord alerts run 24/7.`);
+        showStatusBanner(connectedMsg);
       }
       return true;
     } catch (connectError) {
       isConnectedToRailway = false;
       updateRailwayConnectionUi();
+      const failureMsg = `Connection failed: ${connectError.message}`;
       if (!silentOnStartup) {
-        showStatusBanner(`Railway sync failed: ${connectError.message}`, "error");
+        showRailwayFeedback(failureMsg, "error");
+        showStatusBanner(failureMsg, "error");
       }
       return false;
     } finally {
@@ -2053,6 +2077,7 @@ if (typeof document !== "undefined") {
     roomState = loadRoomStateFromStorage();
     updateRailwayConnectionUi();
     renderEntirePage();
+    showRailwayFeedback("Disconnected — using local browser timers.", "warning");
     showStatusBanner("Disconnected from Railway. Switched back to local browser timers.");
   });
 
