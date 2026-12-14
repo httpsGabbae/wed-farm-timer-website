@@ -167,10 +167,51 @@
             <p class="railway-feedback-note" id="railwayFeedbackNote" role="status" aria-live="polite" hidden></p>
           </form>
 
-          <label class="railway-farm-picker" id="railwayFarmPickerRow" for="railwayFarmSelect" hidden>
-            Synced Discord farm
-            <select id="railwayFarmSelect"></select>
-          </label>
+          <div class="railway-farm-controls" id="railwayFarmPickerRow" hidden>
+            <label class="railway-farm-picker" for="railwayFarmSelect">
+              Synced Discord farm
+              <select id="railwayFarmSelect"></select>
+            </label>
+            <button type="button" class="button-secondary button-compact" id="toggleCreateDiscordFarmButton">
+              + New farm in Discord
+            </button>
+          </div>
+
+          <form class="railway-create-farm-form" id="railwayCreateFarmForm" hidden>
+            <h3>Create farm in Discord</h3>
+            <label for="newDiscordFarmNameInput">
+              Farm name
+              <input
+                type="text"
+                id="newDiscordFarmNameInput"
+                placeholder="e.g. Crew Base"
+                maxlength="40"
+                required
+              />
+            </label>
+            <label for="newDiscordChannelSelect">
+              Discord channel for alerts &amp; dashboard
+              <select id="newDiscordChannelSelect" required></select>
+            </label>
+            <label for="newDiscordRoleSelect">
+              Optional @role to ping
+              <select id="newDiscordRoleSelect">
+                <option value="">None (channel alert only)</option>
+              </select>
+            </label>
+            <label class="checkbox-inline" for="copyWebsiteTablesCheckbox">
+              <input type="checkbox" id="copyWebsiteTablesCheckbox" checked />
+              Carry over my current website tables &amp; timers
+            </label>
+            <div class="settings-action-row">
+              <button type="submit" class="button-primary button-compact" id="createDiscordFarmSubmitButton">
+                Create &amp; link to Discord
+              </button>
+              <button type="button" class="button-ghost button-compact" id="cancelCreateDiscordFarmButton">
+                Cancel
+              </button>
+            </div>
+          </form>
         </section>
 
         <section class="rail-section settings-panel">

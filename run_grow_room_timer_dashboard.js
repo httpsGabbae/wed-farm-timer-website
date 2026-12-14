@@ -632,7 +632,9 @@ if (typeof document !== "undefined") {
   let roomState = loadRoomStateFromStorage();
   let railwayConfig = loadRailwayConfigFromStorage();
   let isConnectedToRailway = false;
+  let isAuthenticatedWithRailway = false;
   let availableRailwayFarms = [];
+  let availableDiscordTargets = { channels: [], roles: [] };
   let isSyncRequestInFlight = false;
   let openSyncTableNumber = null;
   let openCustomTableNumber = null;
@@ -687,6 +689,14 @@ if (typeof document !== "undefined") {
   const railwayFeedbackNote = document.getElementById("railwayFeedbackNote");
   const railwayFarmPickerRow = document.getElementById("railwayFarmPickerRow");
   const railwayFarmSelect = document.getElementById("railwayFarmSelect");
+  const toggleCreateDiscordFarmButton = document.getElementById("toggleCreateDiscordFarmButton");
+  const railwayCreateFarmForm = document.getElementById("railwayCreateFarmForm");
+  const newDiscordFarmNameInput = document.getElementById("newDiscordFarmNameInput");
+  const newDiscordChannelSelect = document.getElementById("newDiscordChannelSelect");
+  const newDiscordRoleSelect = document.getElementById("newDiscordRoleSelect");
+  const copyWebsiteTablesCheckbox = document.getElementById("copyWebsiteTablesCheckbox");
+  const createDiscordFarmSubmitButton = document.getElementById("createDiscordFarmSubmitButton");
+  const cancelCreateDiscordFarmButton = document.getElementById("cancelCreateDiscordFarmButton");
 
   const notorietyBonusInput = document.getElementById("notorietyBonusInput");
   const enableBrowserAlertsButton = document.getElementById("enableBrowserAlertsButton");
@@ -747,6 +757,13 @@ if (typeof document !== "undefined") {
       railwaySyncNowButton.hidden = false;
       railwayDisconnectButton.hidden = false;
       railwayFarmPickerRow.hidden = false;
+    } else if (isAuthenticatedWithRailway) {
+      railwayStatusPill.textContent = "Ready to create";
+      railwayStatusPill.classList.remove("is-growing");
+      railwayConnectButton.textContent = "Reconnect";
+      railwaySyncNowButton.hidden = true;
+      railwayDisconnectButton.hidden = false;
+      railwayFarmPickerRow.hidden = true;
     } else {
       railwayStatusPill.textContent = "Local only";
       railwayStatusPill.classList.remove("is-growing");
@@ -754,6 +771,7 @@ if (typeof document !== "undefined") {
       railwaySyncNowButton.hidden = true;
       railwayDisconnectButton.hidden = true;
       railwayFarmPickerRow.hidden = true;
+      railwayCreateFarmForm.hidden = true;
     }
 
     railwayFarmSelect.innerHTML = "";
@@ -766,6 +784,56 @@ if (typeof document !== "undefined") {
     if (railwayConfig.farmId !== null) {
       railwayFarmSelect.value = String(railwayConfig.farmId);
     }
+  }
+
+  function populateDiscordChannelAndRoleSelects() {
+    const channels = availableDiscordTargets.channels || [];
+    newDiscordChannelSelect.innerHTML = "";
+    if (channels.length === 0) {
+      const emptyOpt = document.createElement("option");
+      emptyOpt.value = "";
+      emptyOpt.textContent = "No writable Discord channels found";
+      newDiscordChannelSelect.appendChild(emptyOpt);
+    } else {
+      channels.forEach((channelItem) => {
+        const optionEl = document.createElement("option");
+        optionEl.value = String(channelItem.channelId);
+        optionEl.dataset.guildId = String(channelItem.guildId);
+        optionEl.textContent = `#${channelItem.channelName} (${channelItem.guildName})`;
+        newDiscordChannelSelect.appendChild(optionEl);
+      });
+    }
+    refreshDiscordRoleSelectForSelectedChannel();
+  }
+
+  function refreshDiscordRoleSelectForSelectedChannel() {
+    const selectedOption = newDiscordChannelSelect.options[newDiscordChannelSelect.selectedIndex];
+    const selectedGuildId = selectedOption ? selectedOption.dataset.guildId : null;
+    const roles = (availableDiscordTargets.roles || []).filter(
+      (roleItem) => !selectedGuildId || String(roleItem.guildId) === String(selectedGuildId)
+    );
+
+    newDiscordRoleSelect.innerHTML = "";
+    const noneOption = document.createElement("option");
+    noneOption.value = "";
+    noneOption.textContent = "None (channel alert only)";
+    newDiscordRoleSelect.appendChild(noneOption);
+
+    roles.forEach((roleItem) => {
+      const optionEl = document.createElement("option");
+      optionEl.value = String(roleItem.roleId);
+      optionEl.textContent = `@${roleItem.roleName}`;
+      newDiscordRoleSelect.appendChild(optionEl);
+    });
+  }
+
+  async function loadDiscordTargetsForCreateForm() {
+    try {
+      availableDiscordTargets = await callRailwayApi("/api/discord-targets", "GET");
+    } catch {
+      availableDiscordTargets = { channels: [], roles: [] };
+    }
+    populateDiscordChannelAndRoleSelects();
   }
 
   function applyRailwayFarmPayload(payload) {
@@ -871,13 +939,18 @@ if (typeof document !== "undefined") {
     try {
       const listResponse = await callRailwayApi("/api/farms", "GET");
       availableRailwayFarms = Array.isArray(listResponse.farms) ? listResponse.farms : [];
+      isAuthenticatedWithRailway = true;
+      await loadDiscordTargetsForCreateForm();
+
       if (availableRailwayFarms.length === 0) {
         isConnectedToRailway = false;
+        saveRailwayConfigToStorage();
         updateRailwayConnectionUi();
-        const emptyFarmsMsg = "Connected to Railway, but no farms exist yet. Run /farm-create in Discord first.";
+        railwayCreateFarmForm.hidden = false;
+        const emptyFarmsMsg = "Connected to Railway! Create your first Discord farm below to link it 24/7.";
         if (!silentOnStartup) {
-          showRailwayFeedback(emptyFarmsMsg, "warning");
-          showStatusBanner(emptyFarmsMsg, "warning");
+          showRailwayFeedback(emptyFarmsMsg, "success");
+          showStatusBanner(emptyFarmsMsg);
         }
         return false;
       }
@@ -887,6 +960,7 @@ if (typeof document !== "undefined") {
       const farmPayload = await callRailwayApi(`/api/farms/${railwayConfig.farmId}`, "GET");
 
       isConnectedToRailway = true;
+      railwayCreateFarmForm.hidden = true;
       saveRailwayConfigToStorage();
       updateRailwayConnectionUi();
       applyRailwayFarmPayload(farmPayload);
@@ -898,6 +972,7 @@ if (typeof document !== "undefined") {
       return true;
     } catch (connectError) {
       isConnectedToRailway = false;
+      isAuthenticatedWithRailway = false;
       updateRailwayConnectionUi();
       const failureMsg = `Connection failed: ${connectError.message}`;
       if (!silentOnStartup) {
@@ -2070,7 +2145,9 @@ if (typeof document !== "undefined") {
 
   railwayDisconnectButton.addEventListener("click", () => {
     isConnectedToRailway = false;
+    isAuthenticatedWithRailway = false;
     availableRailwayFarms = [];
+    availableDiscordTargets = { channels: [], roles: [] };
     railwayConfig.farmId = null;
     railwayConfig.passcode = "";
     saveRailwayConfigToStorage();
@@ -2090,6 +2167,72 @@ if (typeof document !== "undefined") {
     saveRailwayConfigToStorage();
     await pollRailwayFarmState();
     showStatusBanner("Switched synced Discord farm.");
+  });
+
+  toggleCreateDiscordFarmButton.addEventListener("click", async () => {
+    const willShow = railwayCreateFarmForm.hidden;
+    railwayCreateFarmForm.hidden = !willShow;
+    if (willShow) {
+      await loadDiscordTargetsForCreateForm();
+      newDiscordFarmNameInput.focus();
+    }
+  });
+
+  cancelCreateDiscordFarmButton.addEventListener("click", () => {
+    railwayCreateFarmForm.hidden = true;
+  });
+
+  newDiscordChannelSelect.addEventListener("change", () => {
+    refreshDiscordRoleSelectForSelectedChannel();
+  });
+
+  railwayCreateFarmForm.addEventListener("submit", async (submitEvent) => {
+    submitEvent.preventDefault();
+    const farmName = newDiscordFarmNameInput.value.trim();
+    const channelId = newDiscordChannelSelect.value;
+    const pingRoleId = newDiscordRoleSelect.value || null;
+
+    if (!farmName) {
+      showRailwayFeedback("Enter a short farm name (e.g. Crew Base).", "error");
+      return;
+    }
+    if (!channelId) {
+      showRailwayFeedback("No writable Discord channel selected. Invite the bot to a text channel first.", "error");
+      return;
+    }
+
+    createDiscordFarmSubmitButton.disabled = true;
+    showRailwayFeedback("Creating farm and posting dashboard to Discord...", "warning");
+    try {
+      const createPayload = {
+        farmName,
+        channelId,
+        pingRoleId,
+        formulaMode: roomState.formulaMode,
+        warningFiveMinutesEnabled: roomState.warningFiveMinutesEnabled,
+        notorietyBonusPercent: roomState.notorietyBonusPercent,
+        tables: copyWebsiteTablesCheckbox.checked ? roomState.tables : [],
+      };
+      const createdFarmState = await callRailwayApi("/api/farms", "POST", createPayload);
+      const listResponse = await callRailwayApi("/api/farms", "GET");
+      availableRailwayFarms = Array.isArray(listResponse.farms) ? listResponse.farms : [];
+      railwayConfig.farmId = createdFarmState.farmId;
+      isConnectedToRailway = true;
+      railwayCreateFarmForm.hidden = true;
+      newDiscordFarmNameInput.value = "";
+      saveRailwayConfigToStorage();
+      updateRailwayConnectionUi();
+      applyRailwayFarmPayload(createdFarmState);
+
+      const createdMsg = `Created "${createdFarmState.farmName}" in Discord and linked 24/7!`;
+      showRailwayFeedback(createdMsg, "success");
+      showStatusBanner(createdMsg);
+    } catch (createError) {
+      showRailwayFeedback(`Could not create farm: ${createError.message}`, "error");
+      showStatusBanner(`Could not create farm: ${createError.message}`, "error");
+    } finally {
+      createDiscordFarmSubmitButton.disabled = false;
+    }
   });
 
   function drawSyncPreviewCanvas() {
