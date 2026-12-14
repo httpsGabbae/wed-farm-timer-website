@@ -14,7 +14,7 @@ const EPIC_BAG_VALUE = 6000;
 const LEGENDARY_BAG_VALUE = 8000;
 
 const STORAGE_KEY = "robrun_grow_room_web_state_v1";
-const TESSERACT_CDN_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+const RAILWAY_SYNC_STORAGE_KEY = "robrun_railway_sync_config_v1";
 
 function clampBoosterCount(rawCount) {
   const numericValue = Number.parseInt(rawCount, 10);
@@ -195,57 +195,274 @@ function parseMinutesOrClockInput(rawText) {
   return Math.max(1, Math.round(decimalMinutes * 60));
 }
 
-function extractRemainingTimeFromOcrText(rawOcrText, targetCycleSeconds) {
-  const normalizedText = String(rawOcrText || "").replace(/\s+/g, " ").trim();
-  const loweredText = normalizedText.toLowerCase();
+function calculateRgbDistance(firstRgb, secondRgb) {
+  const redDiff = firstRgb[0] - secondRgb[0];
+  const greenDiff = firstRgb[1] - secondRgb[1];
+  const blueDiff = firstRgb[2] - secondRgb[2];
+  return Math.sqrt(redDiff * redDiff + greenDiff * greenDiff + blueDiff * blueDiff);
+}
 
-  const hmsMatch = normalizedText.match(/\b(\d{1,2})\s*:\s*([0-5]\d)\s*:\s*([0-5]\d)\b/);
-  if (hmsMatch) {
-    const totalSeconds =
-      Number.parseInt(hmsMatch[1], 10) * 3600 +
-      Number.parseInt(hmsMatch[2], 10) * 60 +
-      Number.parseInt(hmsMatch[3], 10);
-    if (totalSeconds > 0 && totalSeconds <= 86400) {
-      return { remainingSeconds: totalSeconds, matchedLabel: hmsMatch[0] };
+function isBrightBarWhitePixel(red, green, blue) {
+  const minChannel = Math.min(red, green, blue);
+  const maxChannel = Math.max(red, green, blue);
+  return minChannel >= 195 && maxChannel - minChannel <= 45;
+}
+
+function readAverageRgbAt(pixelBytes, imageWidth, startX, rowY, sampleCount) {
+  let redSum = 0;
+  let greenSum = 0;
+  let blueSum = 0;
+  let actualSamples = 0;
+
+  for (let offset = 0; offset < sampleCount; offset += 1) {
+    const sampleX = startX + offset;
+    if (sampleX < 0 || sampleX >= imageWidth) {
+      continue;
+    }
+    const byteIndex = (rowY * imageWidth + sampleX) * 4;
+    redSum += pixelBytes[byteIndex];
+    greenSum += pixelBytes[byteIndex + 1];
+    blueSum += pixelBytes[byteIndex + 2];
+    actualSamples += 1;
+  }
+
+  if (actualSamples === 0) {
+    return [0, 0, 0];
+  }
+  return [redSum / actualSamples, greenSum / actualSamples, blueSum / actualSamples];
+}
+
+function detectGrowProgressBarsFromRgba(pixelBytes, imageWidth, imageHeight) {
+  if (!pixelBytes || imageWidth < 20 || imageHeight < 8) {
+    return { bars: [], medianGrowthPercent: null };
+  }
+
+  const maxBarHeight = Math.max(24, Math.round(imageHeight * 0.05));
+  const horizontalJoinTolerance = Math.max(5, Math.round(imageWidth * 0.008));
+
+  const finishedBands = [];
+  let activeBands = [];
+
+  for (let rowY = 0; rowY < imageHeight; rowY += 1) {
+    const rowWhiteRuns = [];
+    let runStartX = -1;
+
+    for (let colX = 0; colX < imageWidth; colX += 1) {
+      const byteIndex = (rowY * imageWidth + colX) * 4;
+      const isWhite = isBrightBarWhitePixel(
+        pixelBytes[byteIndex],
+        pixelBytes[byteIndex + 1],
+        pixelBytes[byteIndex + 2]
+      );
+      if (isWhite) {
+        if (runStartX === -1) {
+          runStartX = colX;
+        }
+      } else if (runStartX !== -1) {
+        if (colX - runStartX >= 3) {
+          rowWhiteRuns.push({ startX: runStartX, endX: colX - 1 });
+        }
+        runStartX = -1;
+      }
+    }
+    if (runStartX !== -1 && imageWidth - runStartX >= 3) {
+      rowWhiteRuns.push({ startX: runStartX, endX: imageWidth - 1 });
+    }
+
+    const nextActiveBands = [];
+    const matchedBandIndexes = new Set();
+
+    for (const run of rowWhiteRuns) {
+      let matchedIndex = -1;
+      for (let bandIndex = 0; bandIndex < activeBands.length; bandIndex += 1) {
+        if (matchedBandIndexes.has(bandIndex)) {
+          continue;
+        }
+        const candidate = activeBands[bandIndex];
+        if (
+          candidate.bottomY === rowY - 1 &&
+          Math.abs(candidate.startX - run.startX) <= horizontalJoinTolerance &&
+          Math.abs(candidate.endX - run.endX) <= horizontalJoinTolerance
+        ) {
+          matchedIndex = bandIndex;
+          break;
+        }
+      }
+
+      if (matchedIndex !== -1) {
+        matchedBandIndexes.add(matchedIndex);
+        const existingBand = activeBands[matchedIndex];
+        existingBand.bottomY = rowY;
+        existingBand.startX = Math.min(existingBand.startX, run.startX);
+        existingBand.endX = Math.max(existingBand.endX, run.endX);
+        nextActiveBands.push(existingBand);
+      } else {
+        nextActiveBands.push({
+          startX: run.startX,
+          endX: run.endX,
+          topY: rowY,
+          bottomY: rowY,
+        });
+      }
+    }
+
+    for (let bandIndex = 0; bandIndex < activeBands.length; bandIndex += 1) {
+      if (!matchedBandIndexes.has(bandIndex)) {
+        finishedBands.push(activeBands[bandIndex]);
+      }
+    }
+    activeBands = nextActiveBands;
+  }
+
+  for (const remainingBand of activeBands) {
+    finishedBands.push(remainingBand);
+  }
+
+  const partialBars = [];
+  const fullWhiteCandidateBars = [];
+
+  for (const band of finishedBands) {
+    const barHeight = band.bottomY - band.topY + 1;
+    const filledWidth = band.endX - band.startX + 1;
+    if (barHeight < 2 || barHeight > maxBarHeight || filledWidth < 3) {
+      continue;
+    }
+
+    const centerY = Math.floor((band.topY + band.bottomY) / 2);
+    const referenceBackgroundY =
+      band.topY >= 5 ? band.topY - 5 : Math.min(imageHeight - 1, band.bottomY + 5);
+
+    const trackStartX = band.endX + 2;
+    let foundUnfilledTrack = false;
+
+    if (trackStartX + 3 < imageWidth) {
+      const referenceTrackRgb = readAverageRgbAt(pixelBytes, imageWidth, trackStartX, centerY, 3);
+      const backgroundAboveRgb = readAverageRgbAt(pixelBytes, imageWidth, trackStartX, referenceBackgroundY, 3);
+
+      const trackChannelSpread =
+        Math.max(referenceTrackRgb[0], referenceTrackRgb[1], referenceTrackRgb[2]) -
+        Math.min(referenceTrackRgb[0], referenceTrackRgb[1], referenceTrackRgb[2]);
+
+      if (
+        calculateRgbDistance(referenceTrackRgb, backgroundAboveRgb) >= 20 &&
+        trackChannelSpread <= 55
+      ) {
+        let trackEndX = trackStartX;
+        let mismatchStreak = 0;
+
+        for (let scanX = trackStartX; scanX < imageWidth; scanX += 1) {
+          const byteIndex = (centerY * imageWidth + scanX) * 4;
+          const currentRgb = [
+            pixelBytes[byteIndex],
+            pixelBytes[byteIndex + 1],
+            pixelBytes[byteIndex + 2],
+          ];
+          if (calculateRgbDistance(currentRgb, referenceTrackRgb) <= 30) {
+            trackEndX = scanX;
+            mismatchStreak = 0;
+          } else {
+            mismatchStreak += 1;
+            if (mismatchStreak >= 2) {
+              break;
+            }
+          }
+        }
+
+        const totalBarWidth = trackEndX - band.startX + 1;
+        const trackMidX = Math.floor((trackStartX + trackEndX) / 2);
+        const midTrackRgb = readAverageRgbAt(pixelBytes, imageWidth, trackMidX, centerY, 3);
+        const midBackgroundRgb = readAverageRgbAt(pixelBytes, imageWidth, trackMidX, referenceBackgroundY, 3);
+
+        if (
+          totalBarWidth >= filledWidth + 4 &&
+          totalBarWidth >= barHeight * 8 &&
+          calculateRgbDistance(midTrackRgb, midBackgroundRgb) >= 22
+        ) {
+          const growthPercent = Math.max(1, Math.min(99.5, (filledWidth / totalBarWidth) * 100));
+          partialBars.push({
+            x: band.startX,
+            y: band.topY,
+            width: totalBarWidth,
+            height: barHeight,
+            filledWidth,
+            growthPercent,
+          });
+          foundUnfilledTrack = true;
+        }
+      }
+    }
+
+    if (!foundUnfilledTrack && filledWidth >= barHeight * 12) {
+      const fillRgb = readAverageRgbAt(pixelBytes, imageWidth, band.startX + 2, centerY, 3);
+      const backgroundRgb = readAverageRgbAt(pixelBytes, imageWidth, band.startX + 2, referenceBackgroundY, 3);
+      if (calculateRgbDistance(fillRgb, backgroundRgb) >= 60) {
+        fullWhiteCandidateBars.push({
+          x: band.startX,
+          y: band.topY,
+          width: filledWidth,
+          height: barHeight,
+          filledWidth,
+          growthPercent: 100,
+        });
+      }
     }
   }
 
-  const msMatch = normalizedText.match(/\b(\d{1,2})\s*:\s*([0-5]\d)\b/);
-  if (msMatch) {
-    const totalSeconds = Number.parseInt(msMatch[1], 10) * 60 + Number.parseInt(msMatch[2], 10);
-    if (totalSeconds > 0 && totalSeconds <= 7200) {
-      return { remainingSeconds: totalSeconds, matchedLabel: msMatch[0] };
-    }
+  const chosenBars = partialBars.length > 0 ? partialBars : fullWhiteCandidateBars;
+  if (chosenBars.length === 0) {
+    return { bars: [], medianGrowthPercent: null };
   }
 
-  const hoursMinutesMatch = loweredText.match(/\b(\d{1,2})\s*h(?:r|rs|our|ours)?\s*(\d{1,2})\s*m(?:in|ins)?\b/);
-  if (hoursMinutesMatch) {
-    const totalSeconds =
-      Number.parseInt(hoursMinutesMatch[1], 10) * 3600 + Number.parseInt(hoursMinutesMatch[2], 10) * 60;
-    if (totalSeconds > 0 && totalSeconds <= 86400) {
-      return { remainingSeconds: totalSeconds, matchedLabel: hoursMinutesMatch[0] };
-    }
-  }
+  const sortedPercents = chosenBars
+    .map((bar) => bar.growthPercent)
+    .sort((firstValue, secondValue) => firstValue - secondValue);
+  const middleIndex = Math.floor(sortedPercents.length / 2);
+  const medianGrowthPercent =
+    sortedPercents.length % 2 === 1
+      ? sortedPercents[middleIndex]
+      : (sortedPercents[middleIndex - 1] + sortedPercents[middleIndex]) / 2;
 
-  const minutesOnlyMatch = loweredText.match(/\b(\d{1,3})\s*(?:m|min|mins|minute|minutes)\b/);
-  if (minutesOnlyMatch) {
-    const minutesValue = Number.parseInt(minutesOnlyMatch[1], 10);
-    if (minutesValue > 0 && minutesValue <= 240) {
-      return { remainingSeconds: minutesValue * 60, matchedLabel: `${minutesValue}m` };
-    }
-  }
+  return {
+    bars: chosenBars,
+    medianGrowthPercent: Math.round(medianGrowthPercent * 10) / 10,
+  };
+}
 
-  const percentMatch = normalizedText.match(/\b(100|[1-9]?\d)\s*%/);
-  if (percentMatch) {
-    const progressPercent = Number.parseInt(percentMatch[1], 10);
-    if (progressPercent >= 0 && progressPercent < 100) {
-      const safeCycle = Math.max(MINIMUM_CYCLE_SECONDS, Number(targetCycleSeconds) || BASE_GROW_DURATION_SECONDS);
-      const remainingSeconds = Math.max(1, Math.round(safeCycle * (1 - progressPercent / 100)));
-      return { remainingSeconds, matchedLabel: `${progressPercent}% grown` };
-    }
+function calculateRemainingSecondsFromGrowthPercent(growthPercent, targetCycleSeconds) {
+  const safePercent = Math.max(0, Math.min(100, Number(growthPercent)));
+  if (!Number.isFinite(safePercent)) {
+    return null;
   }
+  const safeCycle = Math.max(MINIMUM_CYCLE_SECONDS, Number(targetCycleSeconds) || BASE_GROW_DURATION_SECONDS);
+  if (safePercent >= 99.5) {
+    return 0;
+  }
+  return Math.max(1, Math.round(safeCycle * (1 - safePercent / 100)));
+}
 
-  return { remainingSeconds: null, matchedLabel: "" };
+function normalizeRailwayApiUrl(rawUrl) {
+  const trimmed = String(rawUrl || "").trim().replace(/\/+$/, "");
+  if (!trimmed) {
+    return { url: null, error: "Enter your Railway public URL (https://....up.railway.app)." };
+  }
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withScheme);
+    if (parsed.hostname.endsWith(".railway.internal")) {
+      return {
+        url: null,
+        error:
+          "That is Railway's private internal address. Open Railway Settings → Networking → Public Networking → Generate Domain for a public https://....up.railway.app URL.",
+      };
+    }
+    const isLocalhost = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (parsed.protocol !== "https:" && !isLocalhost) {
+      return { url: null, error: "Railway URL must use https://." };
+    }
+    return { url: parsed.origin, error: null };
+  } catch {
+    return { url: null, error: "Enter a valid Railway URL like https://your-bot.up.railway.app." };
+  }
 }
 
 function isValidDiscordWebhookUrl(rawUrl) {
@@ -413,6 +630,10 @@ function sanitizeLoadedRoomState(rawParsed) {
 
 if (typeof document !== "undefined") {
   let roomState = loadRoomStateFromStorage();
+  let railwayConfig = loadRailwayConfigFromStorage();
+  let isConnectedToRailway = false;
+  let availableRailwayFarms = [];
+  let isSyncRequestInFlight = false;
   let openSyncTableNumber = null;
   let openCustomTableNumber = null;
   let statusBannerTimeoutId = null;
@@ -423,7 +644,8 @@ if (typeof document !== "undefined") {
   let cropBoxNormalized = null;
   let isDraggingCropBox = false;
   let cropDragStartPoint = null;
-  let tesseractLoadPromise = null;
+  let detectedBarOverlays = [];
+  let lastDetectedGrowthPercent = null;
 
   const tablesRackElement = document.getElementById("tablesRack");
   const tablesHeadingElement = document.getElementById("tablesHeading");
@@ -454,6 +676,17 @@ if (typeof document !== "undefined") {
   const syncApplyForm = document.getElementById("syncApplyForm");
   const detectedTimeInput = document.getElementById("detectedTimeInput");
 
+  const railwayStatusPill = document.getElementById("railwayStatusPill");
+  const railwayConnectForm = document.getElementById("railwayConnectForm");
+  const railwayUrlInput = document.getElementById("railwayUrlInput");
+  const railwayPasscodeInput = document.getElementById("railwayPasscodeInput");
+  const railwayActorNameInput = document.getElementById("railwayActorNameInput");
+  const railwayConnectButton = document.getElementById("railwayConnectButton");
+  const railwaySyncNowButton = document.getElementById("railwaySyncNowButton");
+  const railwayDisconnectButton = document.getElementById("railwayDisconnectButton");
+  const railwayFarmPickerRow = document.getElementById("railwayFarmPickerRow");
+  const railwayFarmSelect = document.getElementById("railwayFarmSelect");
+
   const notorietyBonusInput = document.getElementById("notorietyBonusInput");
   const enableBrowserAlertsButton = document.getElementById("enableBrowserAlertsButton");
   const discordWebhookInput = document.getElementById("discordWebhookInput");
@@ -475,7 +708,230 @@ if (typeof document !== "undefined") {
     }
   }
 
+  function loadRailwayConfigFromStorage() {
+    try {
+      const savedText = window.localStorage.getItem(RAILWAY_SYNC_STORAGE_KEY);
+      if (!savedText) {
+        return { apiUrl: "", passcode: "", farmId: null, actorName: "" };
+      }
+      const parsed = JSON.parse(savedText);
+      return {
+        apiUrl: typeof parsed.apiUrl === "string" ? parsed.apiUrl : "",
+        passcode: typeof parsed.passcode === "string" ? parsed.passcode : "",
+        farmId: Number.isInteger(parsed.farmId) ? parsed.farmId : null,
+        actorName: typeof parsed.actorName === "string" ? parsed.actorName : "",
+      };
+    } catch {
+      return { apiUrl: "", passcode: "", farmId: null, actorName: "" };
+    }
+  }
+
+  function saveRailwayConfigToStorage() {
+    try {
+      window.localStorage.setItem(RAILWAY_SYNC_STORAGE_KEY, JSON.stringify(railwayConfig));
+    } catch {
+      // Ignore private-mode storage quota errors
+    }
+  }
+
+  function updateRailwayConnectionUi() {
+    railwayUrlInput.value = railwayConfig.apiUrl || "";
+    railwayPasscodeInput.value = railwayConfig.passcode || "";
+    railwayActorNameInput.value = railwayConfig.actorName || "";
+
+    if (isConnectedToRailway && railwayConfig.farmId !== null) {
+      railwayStatusPill.textContent = "Synced 24/7";
+      railwayStatusPill.classList.add("is-growing");
+      railwayConnectButton.textContent = "Reconnect";
+      railwaySyncNowButton.hidden = false;
+      railwayDisconnectButton.hidden = false;
+      railwayFarmPickerRow.hidden = false;
+    } else {
+      railwayStatusPill.textContent = "Local only";
+      railwayStatusPill.classList.remove("is-growing");
+      railwayConnectButton.textContent = "Connect";
+      railwaySyncNowButton.hidden = true;
+      railwayDisconnectButton.hidden = true;
+      railwayFarmPickerRow.hidden = true;
+    }
+
+    railwayFarmSelect.innerHTML = "";
+    availableRailwayFarms.forEach((farmSummary) => {
+      const optionEl = document.createElement("option");
+      optionEl.value = String(farmSummary.farmId);
+      optionEl.textContent = `${farmSummary.farmName} (${farmSummary.tableCount} tables)`;
+      railwayFarmSelect.appendChild(optionEl);
+    });
+    if (railwayConfig.farmId !== null) {
+      railwayFarmSelect.value = String(railwayConfig.farmId);
+    }
+  }
+
+  function applyRailwayFarmPayload(payload) {
+    const serverOffsetMs =
+      typeof payload.serverTimeMs === "number" && Math.abs(Date.now() - payload.serverTimeMs) > 3000
+        ? Date.now() - payload.serverTimeMs
+        : 0;
+
+    const syncedTables = Array.isArray(payload.tables)
+      ? payload.tables.map((table) => ({
+          ...createEmptyTableRecord(table.tableNumber),
+          ...table,
+          fanCount: clampBoosterCount(table.fanCount),
+          waterPumpCount: clampBoosterCount(table.waterPumpCount),
+          uvLampCount: clampBoosterCount(table.uvLampCount),
+          timerStartedAtMs: table.timerStartedAtMs !== null ? table.timerStartedAtMs + serverOffsetMs : null,
+          timerReadyAtMs: table.timerReadyAtMs !== null ? table.timerReadyAtMs + serverOffsetMs : null,
+        }))
+      : [createEmptyTableRecord(1)];
+
+    roomState = {
+      ...roomState,
+      formulaMode: payload.formulaMode === "speed_multiplier" ? "speed_multiplier" : "time_reduction",
+      warningFiveMinutesEnabled: Boolean(payload.warningFiveMinutesEnabled),
+      notorietyBonusPercent: Number(payload.notorietyBonusPercent) || 0,
+      totalHarvestCount: Number(payload.totalHarvestCount) || 0,
+      estimatedCumulativeEarnings: Number(payload.estimatedCumulativeEarnings) || 0,
+      tables: syncedTables,
+      recentHarvests: Array.isArray(payload.recentHarvests) ? payload.recentHarvests : [],
+    };
+
+    if (!isUserTypingInInlineTableForm()) {
+      renderEntirePage();
+    } else {
+      updateSettingsControls();
+      updateSyncTargetDropdown();
+      renderHarvestLog();
+    }
+    updateDetectedTimeForSelectedTable();
+  }
+
+  async function callRailwayApi(path, method = "GET", bodyPayload = null) {
+    const headers = {
+      Authorization: `Bearer ${railwayConfig.passcode}`,
+    };
+    const fetchOptions = { method, headers };
+    if (bodyPayload !== null) {
+      headers["Content-Type"] = "application/json";
+      fetchOptions.body = JSON.stringify({
+        ...bodyPayload,
+        actorName: railwayConfig.actorName.trim() || "Web Dashboard",
+      });
+    }
+
+    const response = await fetch(`${railwayConfig.apiUrl}${path}`, fetchOptions);
+    let parsedJson = null;
+    try {
+      parsedJson = await response.json();
+    } catch {
+      parsedJson = null;
+    }
+    if (!response.ok) {
+      const errorDetail = parsedJson && parsedJson.error ? parsedJson.error : `HTTP ${response.status}`;
+      throw new Error(errorDetail);
+    }
+    return parsedJson;
+  }
+
+  async function connectToRailwayBot(silentOnStartup = false) {
+    const normalized = normalizeRailwayApiUrl(railwayConfig.apiUrl);
+    if (normalized.error) {
+      if (!silentOnStartup) {
+        showStatusBanner(normalized.error, "error");
+      }
+      return false;
+    }
+    if (!railwayConfig.passcode.trim()) {
+      if (!silentOnStartup) {
+        showStatusBanner("Enter the WEB_SYNC_PASSCODE you configured in Railway Variables.", "error");
+      }
+      return false;
+    }
+
+    railwayConfig.apiUrl = normalized.url;
+    railwayConnectButton.disabled = true;
+    try {
+      const listResponse = await callRailwayApi("/api/farms", "GET");
+      availableRailwayFarms = Array.isArray(listResponse.farms) ? listResponse.farms : [];
+      if (availableRailwayFarms.length === 0) {
+        isConnectedToRailway = false;
+        updateRailwayConnectionUi();
+        if (!silentOnStartup) {
+          showStatusBanner("Connected to Railway, but no farms exist yet. Run /farm-create in Discord first.", "warning");
+        }
+        return false;
+      }
+
+      const matchingFarm = availableRailwayFarms.find((farm) => farm.farmId === railwayConfig.farmId);
+      railwayConfig.farmId = matchingFarm ? matchingFarm.farmId : availableRailwayFarms[0].farmId;
+      const farmPayload = await callRailwayApi(`/api/farms/${railwayConfig.farmId}`, "GET");
+
+      isConnectedToRailway = true;
+      saveRailwayConfigToStorage();
+      updateRailwayConnectionUi();
+      applyRailwayFarmPayload(farmPayload);
+      if (!silentOnStartup) {
+        showStatusBanner(`Synced live with "${farmPayload.farmName}" on Railway — Discord alerts run 24/7.`);
+      }
+      return true;
+    } catch (connectError) {
+      isConnectedToRailway = false;
+      updateRailwayConnectionUi();
+      if (!silentOnStartup) {
+        showStatusBanner(`Railway sync failed: ${connectError.message}`, "error");
+      }
+      return false;
+    } finally {
+      railwayConnectButton.disabled = false;
+    }
+  }
+
+  async function pollRailwayFarmState() {
+    if (!isConnectedToRailway || railwayConfig.farmId === null || isSyncRequestInFlight) {
+      return;
+    }
+    if (document.visibilityState !== "visible") {
+      return;
+    }
+    isSyncRequestInFlight = true;
+    try {
+      const farmPayload = await callRailwayApi(`/api/farms/${railwayConfig.farmId}`, "GET");
+      applyRailwayFarmPayload(farmPayload);
+    } catch {
+      // Keep local view active during transient network blips
+    } finally {
+      isSyncRequestInFlight = false;
+    }
+  }
+
+  async function executeRailwayFarmAction(actionPayload, successMessage = null) {
+    if (!isConnectedToRailway || railwayConfig.farmId === null) {
+      return false;
+    }
+    isSyncRequestInFlight = true;
+    try {
+      const updatedPayload = await callRailwayApi(
+        `/api/farms/${railwayConfig.farmId}/action`,
+        "POST",
+        actionPayload
+      );
+      applyRailwayFarmPayload(updatedPayload);
+      if (successMessage) {
+        showStatusBanner(successMessage);
+      }
+      return true;
+    } catch (actionError) {
+      showStatusBanner(`Railway sync error: ${actionError.message}`, "error");
+      return true;
+    } finally {
+      isSyncRequestInFlight = false;
+    }
+  }
+
   function saveRoomStateToStorage() {
+    if (isConnectedToRailway) {
+      return;
+    }
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(roomState));
     } catch {
@@ -549,6 +1005,9 @@ if (typeof document !== "undefined") {
   }
 
   async function sendOptionalDiscordWebhook(messageContent) {
+    if (isConnectedToRailway) {
+      return;
+    }
     const webhookUrl = String(roomState.discordWebhookUrl || "").trim();
     if (!webhookUrl) {
       return;
@@ -588,6 +1047,10 @@ if (typeof document !== "undefined") {
   }
 
   function addNewGrowTable() {
+    if (isConnectedToRailway) {
+      executeRailwayFarmAction({ action: "add_table" }, "Added a new table on Railway & Discord.");
+      return;
+    }
     const nextNumber = findNextAvailableTableNumber();
     if (nextNumber === null) {
       return;
@@ -1168,6 +1631,14 @@ if (typeof document !== "undefined") {
       }
       return;
     }
+    if (isConnectedToRailway) {
+      openSyncTableNumber = null;
+      executeRailwayFarmAction(
+        { action: "start_table", tableNumber, remainingSeconds: parsedSeconds },
+        `Synced Table ${tableNumber} to ${formatClockCountdown(parsedSeconds)} remaining (Discord updated).`
+      );
+      return;
+    }
     startTableTimer(tableRecord, parsedSeconds);
     openSyncTableNumber = null;
     saveRoomStateToStorage();
@@ -1183,8 +1654,15 @@ if (typeof document !== "undefined") {
     const customInput = cardElement ? cardElement.querySelector('[data-role="custom-input"]') : null;
     const rawCustom = customInput ? customInput.value.trim() : "";
     if (rawCustom === "" || rawCustom === "0") {
-      tableRecord.customDurationMinutes = null;
       openCustomTableNumber = null;
+      if (isConnectedToRailway) {
+        executeRailwayFarmAction(
+          { action: "set_table_custom_minutes", tableNumber, customDurationMinutes: null },
+          `Cleared custom timer on Table ${tableNumber}.`
+        );
+        return;
+      }
+      tableRecord.customDurationMinutes = null;
       saveRoomStateToStorage();
       renderEntirePage();
       showStatusBanner(`Cleared custom timer on Table ${tableNumber}.`);
@@ -1198,8 +1676,15 @@ if (typeof document !== "undefined") {
       }
       return;
     }
-    tableRecord.customDurationMinutes = parsedSeconds / 60;
     openCustomTableNumber = null;
+    if (isConnectedToRailway) {
+      executeRailwayFarmAction(
+        { action: "set_table_custom_minutes", tableNumber, customDurationMinutes: parsedSeconds / 60 },
+        `Set Table ${tableNumber} custom cycle to ${formatDurationShort(parsedSeconds)}.`
+      );
+      return;
+    }
+    tableRecord.customDurationMinutes = parsedSeconds / 60;
     saveRoomStateToStorage();
     renderEntirePage();
     showStatusBanner(`Set Table ${tableNumber} custom cycle to ${formatDurationShort(parsedSeconds)}.`);
@@ -1268,12 +1753,27 @@ if (typeof document !== "undefined") {
     let focusRoleAfterRender = null;
 
     if (actionName === "harvest-table") {
+      if (isConnectedToRailway) {
+        executeRailwayFarmAction(
+          { action: "harvest_table", tableNumber },
+          `Logged harvest on Table ${tableNumber} and restarted timer on Railway.`
+        );
+        return;
+      }
       harvestTableAndRestart(tableRecord);
       showStatusBanner(`Logged harvest on Table ${tableNumber} and restarted timer.`);
     } else if (actionName === "start-table") {
+      if (isConnectedToRailway) {
+        executeRailwayFarmAction({ action: "start_table", tableNumber }, `Started Table ${tableNumber} on Railway.`);
+        return;
+      }
       startTableTimer(tableRecord);
       showStatusBanner(`Started Table ${tableNumber}.`);
     } else if (actionName === "stop-table") {
+      if (isConnectedToRailway) {
+        executeRailwayFarmAction({ action: "stop_table", tableNumber }, `Stopped Table ${tableNumber} on Railway.`);
+        return;
+      }
       stopTableTimer(tableRecord);
       showStatusBanner(`Stopped Table ${tableNumber}.`);
     } else if (actionName === "toggle-sync-row") {
@@ -1289,13 +1789,28 @@ if (typeof document !== "undefined") {
         focusRoleAfterRender = "custom-input";
       }
     } else if (actionName === "cycle-fan") {
-      tableRecord.fanCount = tableRecord.fanCount > 0 ? 0 : 1;
+      const nextFan = tableRecord.fanCount > 0 ? 0 : 1;
+      if (isConnectedToRailway) {
+        executeRailwayFarmAction({ action: "set_table_boosters", tableNumber, fanCount: nextFan });
+        return;
+      }
+      tableRecord.fanCount = nextFan;
       tableRecord.customDurationMinutes = null;
     } else if (actionName === "cycle-pump") {
-      tableRecord.waterPumpCount = tableRecord.waterPumpCount > 0 ? 0 : 1;
+      const nextPump = tableRecord.waterPumpCount > 0 ? 0 : 1;
+      if (isConnectedToRailway) {
+        executeRailwayFarmAction({ action: "set_table_boosters", tableNumber, waterPumpCount: nextPump });
+        return;
+      }
+      tableRecord.waterPumpCount = nextPump;
       tableRecord.customDurationMinutes = null;
     } else if (actionName === "cycle-uv") {
-      tableRecord.uvLampCount = tableRecord.uvLampCount > 0 ? 0 : 1;
+      const nextUv = tableRecord.uvLampCount > 0 ? 0 : 1;
+      if (isConnectedToRailway) {
+        executeRailwayFarmAction({ action: "set_table_boosters", tableNumber, uvLampCount: nextUv });
+        return;
+      }
+      tableRecord.uvLampCount = nextUv;
       tableRecord.customDurationMinutes = null;
     } else if (actionName === "bush-delta") {
       const rarityField = actionButton.dataset.rarity;
@@ -1310,18 +1825,32 @@ if (typeof document !== "undefined") {
         showStatusBanner(`Table ${tableNumber} already has ${MAX_BUSHES_PER_TABLE} bushes (room max per table).`, "warning");
         return;
       }
+      if (isConnectedToRailway) {
+        executeRailwayFarmAction({
+          action: "set_table_bushes",
+          tableNumber,
+          uncommonBushCount: rarityField === "uncommonBushCount" ? nextCount : tableRecord.uncommonBushCount,
+          epicBushCount: rarityField === "epicBushCount" ? nextCount : tableRecord.epicBushCount,
+          legendaryBushCount: rarityField === "legendaryBushCount" ? nextCount : tableRecord.legendaryBushCount,
+        });
+        return;
+      }
       tableRecord[rarityField] = nextCount;
     } else if (actionName === "remove-table") {
       if (roomState.tables.length <= 1) {
         return;
       }
-      roomState.tables = roomState.tables.filter((table) => table.tableNumber !== tableNumber);
       if (openSyncTableNumber === tableNumber) {
         openSyncTableNumber = null;
       }
       if (openCustomTableNumber === tableNumber) {
         openCustomTableNumber = null;
       }
+      if (isConnectedToRailway) {
+        executeRailwayFarmAction({ action: "remove_table", tableNumber }, `Removed Table ${tableNumber} on Railway.`);
+        return;
+      }
+      roomState.tables = roomState.tables.filter((table) => table.tableNumber !== tableNumber);
       showStatusBanner(`Removed Table ${tableNumber}.`);
     }
 
@@ -1334,6 +1863,10 @@ if (typeof document !== "undefined") {
   });
 
   harvestReadyButton.addEventListener("click", () => {
+    if (isConnectedToRailway) {
+      executeRailwayFarmAction({ action: "harvest_all" }, "Harvested and restarted ready/active tables on Railway.");
+      return;
+    }
     const nowMs = Date.now();
     const readyTables = roomState.tables.filter(
       (table) => table.isTimerRunning && table.timerReadyAtMs && table.timerReadyAtMs <= nowMs
@@ -1350,6 +1883,10 @@ if (typeof document !== "undefined") {
   });
 
   startAllButton.addEventListener("click", () => {
+    if (isConnectedToRailway) {
+      executeRailwayFarmAction({ action: "start_all" }, "Started tables on Railway — Discord alerts armed 24/7.");
+      return;
+    }
     const stoppedTables = roomState.tables.filter((table) => !table.isTimerRunning);
     const targetTables = stoppedTables.length > 0 ? stoppedTables : roomState.tables;
     targetTables.forEach((table) => startTableTimer(table));
@@ -1359,6 +1896,10 @@ if (typeof document !== "undefined") {
   });
 
   stopAllButton.addEventListener("click", () => {
+    if (isConnectedToRailway) {
+      executeRailwayFarmAction({ action: "stop_all" }, "Stopped all table timers on Railway.");
+      return;
+    }
     roomState.tables.forEach((table) => stopTableTimer(table));
     saveRoomStateToStorage();
     renderEntirePage();
@@ -1368,14 +1909,24 @@ if (typeof document !== "undefined") {
   addTableButton.addEventListener("click", addNewGrowTable);
 
   formulaToggleButton.addEventListener("click", () => {
-    roomState.formulaMode =
+    const nextFormula =
       roomState.formulaMode === "speed_multiplier" ? "time_reduction" : "speed_multiplier";
+    if (isConnectedToRailway) {
+      executeRailwayFarmAction({ action: "set_room_settings", formulaMode: nextFormula });
+      return;
+    }
+    roomState.formulaMode = nextFormula;
     saveRoomStateToStorage();
     renderEntirePage();
   });
 
   warningToggleButton.addEventListener("click", () => {
-    roomState.warningFiveMinutesEnabled = !roomState.warningFiveMinutesEnabled;
+    const nextWarning = !roomState.warningFiveMinutesEnabled;
+    if (isConnectedToRailway) {
+      executeRailwayFarmAction({ action: "set_room_settings", warningFiveMinutesEnabled: nextWarning });
+      return;
+    }
+    roomState.warningFiveMinutesEnabled = nextWarning;
     saveRoomStateToStorage();
     updateSettingsControls();
   });
@@ -1388,10 +1939,15 @@ if (typeof document !== "undefined") {
 
   notorietyBonusInput.addEventListener("change", () => {
     const parsedBonus = Number(notorietyBonusInput.value);
-    roomState.notorietyBonusPercent =
+    const cleanedBonus =
       Number.isFinite(parsedBonus) && parsedBonus >= 0 && parsedBonus <= MAX_NOTORIETY_BONUS_PERCENT
         ? Math.round(parsedBonus)
         : 0;
+    if (isConnectedToRailway) {
+      executeRailwayFarmAction({ action: "set_room_settings", notorietyBonusPercent: cleanedBonus });
+      return;
+    }
+    roomState.notorietyBonusPercent = cleanedBonus;
     saveRoomStateToStorage();
     renderEntirePage();
   });
@@ -1426,12 +1982,23 @@ if (typeof document !== "undefined") {
     }
     testAlarmButton.disabled = true;
     testAlarmButton.textContent = "Test alarm (5s...)";
-    showStatusBanner("Test alarm armed. Firing in 5 seconds...");
+    showStatusBanner(
+      isConnectedToRailway
+        ? "Test alarm armed. Sending real Discord bot ping + local chime in 5 seconds..."
+        : "Test alarm armed. Firing in 5 seconds..."
+    );
     window.setTimeout(() => {
       playAlertChime(true);
       sendBrowserNotification("ROB RUN Test Alarm", "Your browser alert chime and notification are working.");
-      sendOptionalDiscordWebhook("🧪 **[TEST ALARM]** 🌿 ROB RUN web timer webhook ping succeeded!");
-      showStatusBanner("Test alarm fired! Sound, browser alert, and webhook (if set) triggered.", "warning");
+      if (isConnectedToRailway) {
+        executeRailwayFarmAction(
+          { action: "test_alarm" },
+          "Test alarm fired! Check Discord for the live bot ping."
+        );
+      } else {
+        sendOptionalDiscordWebhook("🧪 **[TEST ALARM]** 🌿 ROB RUN web timer webhook ping succeeded!");
+        showStatusBanner("Test alarm fired! Sound, browser alert, and webhook (if set) triggered.", "warning");
+      }
       testAlarmButton.disabled = false;
       testAlarmButton.textContent = "Test alarm (5s)";
     }, 5000);
@@ -1442,6 +2009,13 @@ if (typeof document !== "undefined") {
       "Reset season harvest counts, clear history, and stop all timers? Your tables, boosters, and bushes will stay saved."
     );
     if (!confirmed) {
+      return;
+    }
+    if (isConnectedToRailway) {
+      executeRailwayFarmAction(
+        { action: "wipe_reset" },
+        "Wipe reset complete on Railway & Discord. Tables, boosters, and bushes were preserved."
+      );
       return;
     }
     roomState.totalHarvestCount = 0;
@@ -1455,6 +2029,42 @@ if (typeof document !== "undefined") {
     saveRoomStateToStorage();
     renderEntirePage();
     showStatusBanner("Wipe reset complete. Tables, boosters, and bush counts were preserved.");
+  });
+
+  railwayConnectForm.addEventListener("submit", (submitEvent) => {
+    submitEvent.preventDefault();
+    railwayConfig.apiUrl = railwayUrlInput.value.trim();
+    railwayConfig.passcode = railwayPasscodeInput.value.trim();
+    railwayConfig.actorName = railwayActorNameInput.value.trim();
+    connectToRailwayBot(false);
+  });
+
+  railwaySyncNowButton.addEventListener("click", async () => {
+    await pollRailwayFarmState();
+    showStatusBanner("Refreshed timers from Railway.");
+  });
+
+  railwayDisconnectButton.addEventListener("click", () => {
+    isConnectedToRailway = false;
+    availableRailwayFarms = [];
+    railwayConfig.farmId = null;
+    railwayConfig.passcode = "";
+    saveRailwayConfigToStorage();
+    roomState = loadRoomStateFromStorage();
+    updateRailwayConnectionUi();
+    renderEntirePage();
+    showStatusBanner("Disconnected from Railway. Switched back to local browser timers.");
+  });
+
+  railwayFarmSelect.addEventListener("change", async () => {
+    const selectedId = Number.parseInt(railwayFarmSelect.value, 10);
+    if (Number.isNaN(selectedId)) {
+      return;
+    }
+    railwayConfig.farmId = selectedId;
+    saveRailwayConfigToStorage();
+    await pollRailwayFarmState();
+    showStatusBanner("Switched synced Discord farm.");
   });
 
   function drawSyncPreviewCanvas() {
@@ -1503,6 +2113,98 @@ if (typeof document !== "undefined") {
       context.lineWidth = 2;
       context.strokeRect(rectX, rectY, rectW, rectH);
     }
+
+    if (detectedBarOverlays.length > 0) {
+      context.strokeStyle = "#4bd68e";
+      context.lineWidth = 2;
+      detectedBarOverlays.forEach((overlayBox) => {
+        context.strokeRect(
+          overlayBox.x * scaleRatio,
+          overlayBox.y * scaleRatio,
+          overlayBox.width * scaleRatio,
+          overlayBox.height * scaleRatio
+        );
+      });
+    }
+  }
+
+  function updateDetectedTimeForSelectedTable() {
+    if (lastDetectedGrowthPercent === null) {
+      return;
+    }
+    const targetTableNumber = Number.parseInt(syncTargetTableSelect.value, 10) || 1;
+    const targetTable = findTableByNumber(targetTableNumber) || roomState.tables[0];
+    const { cycleSeconds } = getTableCycleAndProfit(targetTable);
+    const remainingSeconds = calculateRemainingSecondsFromGrowthPercent(lastDetectedGrowthPercent, cycleSeconds);
+
+    if (remainingSeconds === 0) {
+      detectedTimeInput.value = "00:01";
+      syncProgressNote.hidden = false;
+      syncProgressNote.textContent = `Measured ${lastDetectedGrowthPercent}% grown (ready now on Table ${targetTable.tableNumber}).`;
+    } else if (remainingSeconds !== null) {
+      detectedTimeInput.value = formatClockCountdown(remainingSeconds);
+      syncProgressNote.hidden = false;
+      syncProgressNote.textContent = `Measured ${lastDetectedGrowthPercent}% grown on ${detectedBarOverlays.length} bar(s) — ${formatClockCountdown(remainingSeconds)} left on Table ${targetTable.tableNumber} (${formatDurationShort(cycleSeconds)} cycle).`;
+    }
+  }
+
+  function scanLoadedScreenshotForProgressBars() {
+    if (!loadedScreenshotImage) {
+      return;
+    }
+
+    const sourceX = cropBoxNormalized ? Math.round(cropBoxNormalized.x * loadedScreenshotImage.width) : 0;
+    const sourceY = cropBoxNormalized ? Math.round(cropBoxNormalized.y * loadedScreenshotImage.height) : 0;
+    const sourceW = cropBoxNormalized
+      ? Math.max(20, Math.round(cropBoxNormalized.w * loadedScreenshotImage.width))
+      : loadedScreenshotImage.width;
+    const sourceH = cropBoxNormalized
+      ? Math.max(8, Math.round(cropBoxNormalized.h * loadedScreenshotImage.height))
+      : loadedScreenshotImage.height;
+
+    const analysisCanvas = document.createElement("canvas");
+    analysisCanvas.width = sourceW;
+    analysisCanvas.height = sourceH;
+    const analysisContext = analysisCanvas.getContext("2d");
+    analysisContext.drawImage(
+      loadedScreenshotImage,
+      sourceX,
+      sourceY,
+      sourceW,
+      sourceH,
+      0,
+      0,
+      sourceW,
+      sourceH
+    );
+
+    const pixelData = analysisContext.getImageData(0, 0, sourceW, sourceH).data;
+    const detection = detectGrowProgressBarsFromRgba(pixelData, sourceW, sourceH);
+
+    detectedBarOverlays = detection.bars.map((bar) => ({
+      x: sourceX + bar.x,
+      y: sourceY + bar.y,
+      width: bar.width,
+      height: bar.height,
+    }));
+    lastDetectedGrowthPercent = detection.medianGrowthPercent;
+    drawSyncPreviewCanvas();
+    syncApplyForm.hidden = false;
+
+    if (detection.medianGrowthPercent !== null) {
+      updateDetectedTimeForSelectedTable();
+      showStatusBanner(
+        `Detected ${detection.bars.length} grow bar(s) at ${detection.medianGrowthPercent}% grown. Click Sync table to apply.`
+      );
+    } else {
+      detectedTimeInput.value = "";
+      syncProgressNote.hidden = false;
+      syncProgressNote.textContent = "No white-on-gray grow bar found. Drag a box around one progress bar or type remaining time below.";
+      showStatusBanner(
+        "Could not spot a grow progress bar. Drag a crop box around one bar above a TAKE button and try again.",
+        "warning"
+      );
+    }
   }
 
   function loadScreenshotBlob(imageBlob) {
@@ -1512,10 +2214,12 @@ if (typeof document !== "undefined") {
       URL.revokeObjectURL(objectUrl);
       loadedScreenshotImage = previewImage;
       cropBoxNormalized = null;
+      detectedBarOverlays = [];
+      lastDetectedGrowthPercent = null;
       syncApplyForm.hidden = true;
       syncProgressNote.hidden = true;
       drawSyncPreviewCanvas();
-      showStatusBanner("Screenshot loaded. Drag around the timer if needed, then click Read timer.");
+      scanLoadedScreenshotForProgressBars();
     };
     previewImage.onerror = () => {
       URL.revokeObjectURL(objectUrl);
@@ -1640,122 +2344,27 @@ if (typeof document !== "undefined") {
 
   resetCropButton.addEventListener("click", () => {
     cropBoxNormalized = null;
+    detectedBarOverlays = [];
     drawSyncPreviewCanvas();
+    scanLoadedScreenshotForProgressBars();
   });
 
   clearScreenshotButton.addEventListener("click", () => {
     loadedScreenshotImage = null;
     cropBoxNormalized = null;
+    detectedBarOverlays = [];
+    lastDetectedGrowthPercent = null;
     syncApplyForm.hidden = true;
     syncProgressNote.hidden = true;
     drawSyncPreviewCanvas();
   });
 
-  function ensureTesseractReady() {
-    if (window.Tesseract) {
-      return Promise.resolve(window.Tesseract);
-    }
-    if (tesseractLoadPromise) {
-      return tesseractLoadPromise;
-    }
-    tesseractLoadPromise = new Promise((resolve, reject) => {
-      const scriptTag = document.createElement("script");
-      scriptTag.src = TESSERACT_CDN_URL;
-      scriptTag.onload = () => {
-        if (window.Tesseract) {
-          resolve(window.Tesseract);
-        } else {
-          tesseractLoadPromise = null;
-          scriptTag.remove();
-          reject(new Error("OCR failed to initialize."));
-        }
-      };
-      scriptTag.onerror = () => {
-        tesseractLoadPromise = null;
-        scriptTag.remove();
-        reject(new Error("Could not load in-browser OCR engine."));
-      };
-      document.head.appendChild(scriptTag);
-    });
-    return tesseractLoadPromise;
-  }
+  syncTargetTableSelect.addEventListener("change", () => {
+    updateDetectedTimeForSelectedTable();
+  });
 
-  readTimerButton.addEventListener("click", async () => {
-    if (!loadedScreenshotImage) {
-      return;
-    }
-    readTimerButton.disabled = true;
-    syncProgressNote.hidden = false;
-    syncProgressNote.textContent = "Loading local timer reader...";
-
-    try {
-      const sourceX = cropBoxNormalized ? Math.round(cropBoxNormalized.x * loadedScreenshotImage.width) : 0;
-      const sourceY = cropBoxNormalized ? Math.round(cropBoxNormalized.y * loadedScreenshotImage.height) : 0;
-      const sourceW = cropBoxNormalized
-        ? Math.max(10, Math.round(cropBoxNormalized.w * loadedScreenshotImage.width))
-        : loadedScreenshotImage.width;
-      const sourceH = cropBoxNormalized
-        ? Math.max(10, Math.round(cropBoxNormalized.h * loadedScreenshotImage.height))
-        : loadedScreenshotImage.height;
-
-      const upscale = sourceW < 700 ? 2 : 1;
-      const ocrCanvas = document.createElement("canvas");
-      ocrCanvas.width = sourceW * upscale;
-      ocrCanvas.height = sourceH * upscale;
-      const ocrContext = ocrCanvas.getContext("2d");
-      ocrContext.filter = "grayscale(100%) contrast(175%)";
-      ocrContext.drawImage(
-        loadedScreenshotImage,
-        sourceX,
-        sourceY,
-        sourceW,
-        sourceH,
-        0,
-        0,
-        ocrCanvas.width,
-        ocrCanvas.height
-      );
-
-      const targetTableNumber = Number.parseInt(syncTargetTableSelect.value, 10) || 1;
-      const targetTable = findTableByNumber(targetTableNumber) || roomState.tables[0];
-      const { cycleSeconds } = getTableCycleAndProfit(targetTable);
-
-      const TesseractLib = await ensureTesseractReady();
-      const result = await TesseractLib.recognize(ocrCanvas, "eng", {
-        logger: (info) => {
-          if (info.status === "recognizing text") {
-            syncProgressNote.textContent = `Reading timer locally... ${Math.round((info.progress || 0) * 100)}%`;
-          }
-        },
-      });
-
-      const ocrText = result && result.data ? result.data.text : "";
-      const parsedTime = extractRemainingTimeFromOcrText(ocrText, cycleSeconds);
-
-      syncProgressNote.hidden = true;
-      syncApplyForm.hidden = false;
-
-      if (parsedTime.remainingSeconds) {
-        detectedTimeInput.value = formatClockCountdown(parsedTime.remainingSeconds);
-        showStatusBanner(
-          `Detected ${parsedTime.matchedLabel} as ${formatClockCountdown(parsedTime.remainingSeconds)} remaining. Click Sync table to apply.`
-        );
-      } else {
-        detectedTimeInput.value = "";
-        showStatusBanner(
-          "Could not spot a timer number. Try cropping tighter around the clock or type it below.",
-          "warning"
-        );
-      }
-    } catch (ocrError) {
-      syncProgressNote.hidden = true;
-      showStatusBanner(
-        `Timer scan failed (${ocrError.message}). You can still use Sync directly on any table.`,
-        "error"
-      );
-    } finally {
-      readTimerButton.disabled = false;
-    }
+  readTimerButton.addEventListener("click", () => {
+    scanLoadedScreenshotForProgressBars();
   });
 
   syncApplyForm.addEventListener("submit", (submitEvent) => {
@@ -1772,6 +2381,14 @@ if (typeof document !== "undefined") {
       return;
     }
 
+    if (isConnectedToRailway) {
+      syncApplyForm.hidden = true;
+      executeRailwayFarmAction(
+        { action: "start_table", tableNumber: targetTable.tableNumber, remainingSeconds: parsedSeconds },
+        `Synced Table ${targetTable.tableNumber} to ${formatClockCountdown(parsedSeconds)} remaining on Railway (Discord alerts armed 24/7).`
+      );
+      return;
+    }
     startTableTimer(targetTable, parsedSeconds);
     saveRoomStateToStorage();
     renderEntirePage();
@@ -1779,8 +2396,13 @@ if (typeof document !== "undefined") {
     showStatusBanner(`Synced Table ${targetTable.tableNumber} to ${formatClockCountdown(parsedSeconds)} remaining.`);
   });
 
+  updateRailwayConnectionUi();
   renderEntirePage();
+  if (railwayConfig.apiUrl && railwayConfig.passcode) {
+    connectToRailwayBot(true);
+  }
   window.setInterval(updateLiveCountdownsAndMetrics, 1000);
+  window.setInterval(pollRailwayFarmState, 10000);
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -1788,7 +2410,9 @@ if (typeof module !== "undefined" && module.exports) {
     calculateGrowCycleSeconds,
     calculateTableProfitEstimates,
     parseMinutesOrClockInput,
-    extractRemainingTimeFromOcrText,
+    detectGrowProgressBarsFromRgba,
+    calculateRemainingSecondsFromGrowthPercent,
+    normalizeRailwayApiUrl,
     isValidDiscordWebhookUrl,
     formatDurationShort,
     formatClockCountdown,

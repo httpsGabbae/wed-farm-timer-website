@@ -74,7 +74,7 @@
             <div>
               <h2>Sync timer from screenshot</h2>
               <p class="panel-note">
-                Reads remaining time or % locally in your browser. Nothing is uploaded.
+                Measures the white grow progress bars locally in your browser. Nothing is uploaded.
               </p>
             </div>
             <label class="inline-select-label" for="syncTargetTableSelect">
@@ -93,13 +93,13 @@
 
           <div class="sync-drop-stage" id="syncDropStage">
             <p class="sync-placeholder-text" id="syncPlaceholderText">
-              Press Ctrl+V after taking a screenshot, drop an image here, or choose a photo. Drag on the image to crop around the timer for faster reading.
+              Press Ctrl+V after screenshotting your Grow Table, drop an image here, or choose a photo. Drag to crop a single bush bar if your plants are staggered.
             </p>
             <canvas id="syncPreviewCanvas" hidden></canvas>
           </div>
 
           <div class="sync-action-row" id="syncActionRow" hidden>
-            <button type="button" class="button-primary button-compact" id="readTimerButton">Read timer</button>
+            <button type="button" class="button-primary button-compact" id="readTimerButton">Read progress bar</button>
             <button type="button" class="button-ghost button-compact" id="resetCropButton">Reset crop</button>
             <button type="button" class="button-ghost button-compact" id="clearScreenshotButton">Clear</button>
           </div>
@@ -115,6 +115,60 @@
             />
             <button type="submit" class="button-primary button-compact" id="applyDetectedTimeButton">Sync table</button>
           </form>
+        </section>
+
+        <section class="rail-section railway-sync-panel">
+          <div class="panel-header">
+            <div>
+              <h2>24/7 Discord bot sync</h2>
+              <p class="panel-note">
+                Connect to your Railway bot so Discord keeps pinging even when your PC is off.
+              </p>
+            </div>
+            <span class="table-status-pill" id="railwayStatusPill">Local only</span>
+          </div>
+
+          <form class="railway-connect-form" id="railwayConnectForm">
+            <label for="railwayUrlInput">
+              Railway public URL (use .up.railway.app, not .railway.internal)
+              <input
+                type="url"
+                id="railwayUrlInput"
+                placeholder="https://your-bot.up.railway.app"
+                autocomplete="off"
+              />
+            </label>
+            <div class="railway-credentials-grid">
+              <label for="railwayPasscodeInput">
+                Squad passcode
+                <input
+                  type="password"
+                  id="railwayPasscodeInput"
+                  placeholder="WEB_SYNC_PASSCODE"
+                  autocomplete="off"
+                />
+              </label>
+              <label for="railwayActorNameInput">
+                Your name (for logs)
+                <input
+                  type="text"
+                  id="railwayActorNameInput"
+                  placeholder="Web Dashboard"
+                  maxlength="32"
+                />
+              </label>
+            </div>
+            <div class="settings-action-row">
+              <button type="submit" class="button-primary button-compact" id="railwayConnectButton">Connect</button>
+              <button type="button" class="button-secondary button-compact" id="railwaySyncNowButton" hidden>Refresh</button>
+              <button type="button" class="button-ghost button-compact" id="railwayDisconnectButton" hidden>Disconnect</button>
+            </div>
+          </form>
+
+          <label class="railway-farm-picker" id="railwayFarmPickerRow" for="railwayFarmSelect" hidden>
+            Synced Discord farm
+            <select id="railwayFarmSelect"></select>
+          </label>
         </section>
 
         <section class="rail-section settings-panel">
