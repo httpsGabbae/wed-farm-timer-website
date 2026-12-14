@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ROB RUN Grow Room Timer &amp; Scanner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="grow_room_dashboard_styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="room-topbar">
+      <div class="room-identity">
+        <h1>ROB RUN Grow Room</h1>
+        <p class="room-subtitle" id="roomSummaryLine">
+          Standalone companion timer with per-table boosters and local screen scanner.
+        </p>
+      </div>
+
+      <div class="room-live-metrics" aria-live="polite">
+        <div class="metric-block">
+          <span class="metric-label">Next harvest</span>
+          <strong class="metric-value tabular-number" id="nextHarvestReadout">No active timers</strong>
+        </div>
+        <div class="metric-block">
+          <span class="metric-label">Combined hourly estimate</span>
+          <strong class="metric-value tabular-number" id="combinedHourlyReadout">$0/hr</strong>
+        </div>
+        <div class="metric-block">
+          <span class="metric-label">Season earnings logged</span>
+          <strong class="metric-value tabular-number" id="seasonEarningsReadout">$0</strong>
+        </div>
+      </div>
+
+      <div class="room-actions">
+        <button type="button" class="button-primary" id="harvestReadyButton">Harvest all</button>
+        <button type="button" class="button-secondary" id="startAllButton">Start all</button>
+        <button type="button" class="button-secondary" id="stopAllButton">Stop all</button>
+        <button type="button" class="button-secondary" id="addTableButton">Add table</button>
+      </div>
+    </header>
+
+    <div class="status-banner" id="statusBanner" role="status" aria-live="polite" hidden></div>
+
+    <main class="workspace-grid">
+      <section class="tables-column" aria-label="Grow tables">
+        <div class="section-heading">
+          <h2 id="tablesHeading">Grow tables (1 of 6)</h2>
+          <div class="formula-switch-group">
+            <button type="button" class="chip-button" id="formulaToggleButton">Formula: Time reduction</button>
+            <button type="button" class="chip-button" id="warningToggleButton">5-min warning: On</button>
+            <button type="button" class="chip-button" id="soundToggleButton">Sound chime: On</button>
+          </div>
+        </div>
+
+        <div class="tables-rack" id="tablesRack"></div>
+      </section>
+
+      <aside class="tools-column" aria-label="Scanner and logs">
+        <section class="panel-box scanner-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Scan grow table</h2>
+              <p class="panel-note">
+                Runs locally in your browser. Nothing is uploaded to any server.
+              </p>
+            </div>
+            <label class="inline-select-label" for="scanTargetTableSelect">
+              Target
+              <select id="scanTargetTableSelect"></select>
+            </label>
+          </div>
+
+          <div class="scanner-source-buttons">
+            <button type="button" class="button-secondary" id="pasteHintButton">Paste image (Ctrl+V)</button>
+            <label class="button-secondary file-picker-button" for="imageFileInput">
+              Upload or camera photo
+              <input
+                type="file"
+                id="imageFileInput"
+                accept="image/*"
+                capture="environment"
+                hidden
+              />
+            </label>
+            <button type="button" class="button-secondary" id="startScreenCaptureButton">Capture game window</button>
+          </div>
+
+          <div class="live-capture-controls" id="liveCaptureControls" hidden>
+            <video id="liveScreenVideo" autoplay muted playsinline></video>
+            <div class="capture-action-row">
+              <button type="button" class="button-primary" id="snapshotScreenButton">Grab frame from screen</button>
+              <button type="button" class="button-ghost" id="stopScreenCaptureButton">Stop screen share</button>
+            </div>
+          </div>
+
+          <div class="scanner-stage" id="scannerStage">
+            <div class="scanner-placeholder" id="scannerPlaceholder">
+              <p>Paste a screenshot with Ctrl+V, choose a photo from your phone, or capture your game window.</p>
+              <p class="scanner-placeholder-hint">Once an image appears, drag across the timer area to crop before scanning for best accuracy.</p>
+            </div>
+            <canvas id="scannerCanvas" hidden></canvas>
+          </div>
+
+          <div class="scanner-run-row" id="scannerRunRow" hidden>
+            <button type="button" class="button-primary" id="runOcrScanButton">Scan image</button>
+            <button type="button" class="button-ghost" id="clearCropButton">Reset crop</button>
+            <button type="button" class="button-ghost" id="clearScannerImageButton">Clear image</button>
+          </div>
+
+          <p class="scanner-progress-text" id="scannerProgressText" hidden></p>
+
+          <form class="scan-review-box" id="scanReviewForm" hidden>
+            <h3>Review detected values</h3>
+            <p class="panel-note" id="scanRawSummary"></p>
+
+            <div class="review-grid">
+              <label>
+                Time remaining (mm:ss or min)
+                <input type="text" id="reviewRemainingTimeInput" placeholder="e.g. 24:30 or 18" />
+              </label>
+              <label>
+                Detected dominant bush color
+                <select id="reviewBushColorSelect">
+                  <option value="keep">Keep existing bushes</option>
+                  <option value="green">Green / Uncommon ($4k/bag)</option>
+                  <option value="purple">Purple / Epic ($6k/bag)</option>
+                  <option value="gold">Gold / Legendary ($8k/bag)</option>
+                </select>
+              </label>
+              <label>
+                Bushes to set (if color chosen)
+                <input type="number" id="reviewBushCountInput" min="1" max="6" value="6" />
+              </label>
+            </div>
+
+            <div class="review-boosters-row">
+              <label>
+                Fans (0–3)
+                <input type="number" id="reviewFanCountInput" min="0" max="3" value="0" />
+              </label>
+              <label>
+                Pumps (0–3)
+                <input type="number" id="reviewPumpCountInput" min="0" max="3" value="0" />
+              </label>
+              <label>
+                UV Lamps (0–3)
+                <input type="number" id="reviewUvCountInput" min="0" max="3" value="0" />
+              </label>
+            </div>
+
+            <label class="checkbox-row">
+              <input type="checkbox" id="reviewApplyBoostersCheckbox" />
+              Also overwrite target table boosters with these counts
+            </label>
+
+            <div class="review-submit-row">
+              <button type="submit" class="button-primary">Apply to target table</button>
+              <button type="button" class="button-ghost" id="cancelScanReviewButton">Dismiss</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel-box settings-panel">
+          <h2>Notifications and room settings</h2>
+          <div class="settings-grid">
+            <label>
+              Notoriety bonus (%)
+              <input type="number" id="notorietyBonusInput" min="0" max="500" step="1" value="0" />
+            </label>
+            <div class="browser-notify-block">
+              <span class="field-caption">Desktop notifications</span>
+              <button type="button" class="button-secondary" id="enableBrowserAlertsButton">Enable browser alerts</button>
+            </div>
+          </div>
+
+          <label class="webhook-field">
+            Optional Discord webhook URL (for pings to your server)
+            <input
+              type="url"
+              id="discordWebhookInput"
+              placeholder="https://discord.com/api/webhooks/..."
+              autocomplete="off"
+            />
+          </label>
+
+          <div class="settings-action-row">
+            <button type="button" class="button-secondary" id="testAlarmButton">Test alarm (5s)</button>
+            <button type="button" class="button-danger" id="wipeResetButton">Wipe reset</button>
+          </div>
+        </section>
+
+        <section class="panel-box history-panel">
+          <div class="panel-header">
+            <h2>Recent harvests</h2>
+            <span class="panel-note" id="harvestCountBadge">0 total</span>
+          </div>
+          <ul class="harvest-log-list" id="harvestLogList">
+            <li class="empty-log-item">No harvests logged yet. Click Harvest on any table when ready.</li>
+          </ul>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="site-footer">
+      <p>
+        Unofficial fan-made companion for ROB RUN. Runs 100% outside the game client in your browser with local storage and local OCR.
+      </p>
+    </footer>
+  </div>
+
+  <script src="run_grow_room_timer_and_scanner.js"></script>
+</body>
+</html>
