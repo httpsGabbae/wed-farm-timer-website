@@ -5,6 +5,7 @@ const UV_LAMP_BOOST_PERCENT = 24;
 const MAX_BOOSTERS_PER_TYPE = 1;
 const MAX_TABLES_PER_ROOM = 6;
 const MAX_BUSHES_PER_TABLE = 6;
+const MAX_NOTORIETY_BONUS_PERCENT = 500;
 const FIVE_MINUTE_WARNING_SECONDS = 300;
 const MINIMUM_CYCLE_SECONDS = 60;
 
@@ -13,6 +14,7 @@ const EPIC_BAG_VALUE = 6000;
 const LEGENDARY_BAG_VALUE = 8000;
 
 const STORAGE_KEY = "robrun_grow_room_web_state_v1";
+const TESSERACT_CDN_URL = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
 
 function clampBoosterCount(rawCount) {
   const numericValue = Number.parseInt(rawCount, 10);
@@ -20,6 +22,27 @@ function clampBoosterCount(rawCount) {
     return 0;
   }
   return Math.max(0, Math.min(MAX_BOOSTERS_PER_TYPE, numericValue));
+}
+
+function clampTableBushCounts(rawGreen, rawPurple, rawGold) {
+  let greenCount = Math.max(0, Number.parseInt(rawGreen, 10) || 0);
+  let purpleCount = Math.max(0, Number.parseInt(rawPurple, 10) || 0);
+  let goldCount = Math.max(0, Number.parseInt(rawGold, 10) || 0);
+
+  let remainingSlots = MAX_BUSHES_PER_TABLE;
+  const safeGold = Math.min(goldCount, remainingSlots);
+  remainingSlots -= safeGold;
+
+  const safePurple = Math.min(purpleCount, remainingSlots);
+  remainingSlots -= safePurple;
+
+  const safeGreen = Math.min(greenCount, remainingSlots);
+
+  return {
+    uncommonBushCount: safeGreen,
+    epicBushCount: safePurple,
+    legendaryBushCount: safeGold,
+  };
 }
 
 function calculateTotalBoosterPercent(fanCount, waterPumpCount, uvLampCount) {
@@ -66,8 +89,11 @@ function calculateTableProfitEstimates(
   const safeGreen = Math.max(0, Number.parseInt(uncommonBushCount, 10) || 0);
   const safePurple = Math.max(0, Number.parseInt(epicBushCount, 10) || 0);
   const safeGold = Math.max(0, Number.parseInt(legendaryBushCount, 10) || 0);
-  const safeNotoriety = Math.max(0, Number(notorietyBonusPercent) || 0);
-  const safeCycleSeconds = Math.max(MINIMUM_CYCLE_SECONDS, Number(cycleDurationSeconds) || BASE_GROW_DURATION_SECONDS);
+  const safeNotoriety = Math.max(0, Math.min(MAX_NOTORIETY_BONUS_PERCENT, Number(notorietyBonusPercent) || 0));
+  const safeCycleSeconds = Math.max(
+    MINIMUM_CYCLE_SECONDS,
+    Number(cycleDurationSeconds) || BASE_GROW_DURATION_SECONDS
+  );
 
   const totalBushCount = safeGreen + safePurple + safeGold;
   const priceMultiplier = 1 + safeNotoriety / 100;
@@ -169,6 +195,59 @@ function parseMinutesOrClockInput(rawText) {
   return Math.max(1, Math.round(decimalMinutes * 60));
 }
 
+function extractRemainingTimeFromOcrText(rawOcrText, targetCycleSeconds) {
+  const normalizedText = String(rawOcrText || "").replace(/\s+/g, " ").trim();
+  const loweredText = normalizedText.toLowerCase();
+
+  const hmsMatch = normalizedText.match(/\b(\d{1,2})\s*:\s*([0-5]\d)\s*:\s*([0-5]\d)\b/);
+  if (hmsMatch) {
+    const totalSeconds =
+      Number.parseInt(hmsMatch[1], 10) * 3600 +
+      Number.parseInt(hmsMatch[2], 10) * 60 +
+      Number.parseInt(hmsMatch[3], 10);
+    if (totalSeconds > 0 && totalSeconds <= 86400) {
+      return { remainingSeconds: totalSeconds, matchedLabel: hmsMatch[0] };
+    }
+  }
+
+  const msMatch = normalizedText.match(/\b(\d{1,2})\s*:\s*([0-5]\d)\b/);
+  if (msMatch) {
+    const totalSeconds = Number.parseInt(msMatch[1], 10) * 60 + Number.parseInt(msMatch[2], 10);
+    if (totalSeconds > 0 && totalSeconds <= 7200) {
+      return { remainingSeconds: totalSeconds, matchedLabel: msMatch[0] };
+    }
+  }
+
+  const hoursMinutesMatch = loweredText.match(/\b(\d{1,2})\s*h(?:r|rs|our|ours)?\s*(\d{1,2})\s*m(?:in|ins)?\b/);
+  if (hoursMinutesMatch) {
+    const totalSeconds =
+      Number.parseInt(hoursMinutesMatch[1], 10) * 3600 + Number.parseInt(hoursMinutesMatch[2], 10) * 60;
+    if (totalSeconds > 0 && totalSeconds <= 86400) {
+      return { remainingSeconds: totalSeconds, matchedLabel: hoursMinutesMatch[0] };
+    }
+  }
+
+  const minutesOnlyMatch = loweredText.match(/\b(\d{1,3})\s*(?:m|min|mins|minute|minutes)\b/);
+  if (minutesOnlyMatch) {
+    const minutesValue = Number.parseInt(minutesOnlyMatch[1], 10);
+    if (minutesValue > 0 && minutesValue <= 240) {
+      return { remainingSeconds: minutesValue * 60, matchedLabel: `${minutesValue}m` };
+    }
+  }
+
+  const percentMatch = normalizedText.match(/\b(100|[1-9]?\d)\s*%/);
+  if (percentMatch) {
+    const progressPercent = Number.parseInt(percentMatch[1], 10);
+    if (progressPercent >= 0 && progressPercent < 100) {
+      const safeCycle = Math.max(MINIMUM_CYCLE_SECONDS, Number(targetCycleSeconds) || BASE_GROW_DURATION_SECONDS);
+      const remainingSeconds = Math.max(1, Math.round(safeCycle * (1 - progressPercent / 100)));
+      return { remainingSeconds, matchedLabel: `${progressPercent}% grown` };
+    }
+  }
+
+  return { remainingSeconds: null, matchedLabel: "" };
+}
+
 function isValidDiscordWebhookUrl(rawUrl) {
   const trimmed = String(rawUrl || "").trim();
   if (!trimmed) {
@@ -217,11 +296,134 @@ function createDefaultRoomState() {
   };
 }
 
+function sanitizeLoadedRoomState(rawParsed) {
+  const defaults = createDefaultRoomState();
+  if (!rawParsed || typeof rawParsed !== "object" || !Array.isArray(rawParsed.tables) || rawParsed.tables.length === 0) {
+    return defaults;
+  }
+
+  const safeFormulaMode =
+    rawParsed.formulaMode === "speed_multiplier" ? "speed_multiplier" : "time_reduction";
+  const parsedNotoriety = Number(rawParsed.notorietyBonusPercent);
+  const safeNotoriety =
+    Number.isFinite(parsedNotoriety) && parsedNotoriety >= 0
+      ? Math.min(MAX_NOTORIETY_BONUS_PERCENT, Math.round(parsedNotoriety))
+      : 0;
+  const rawWebhook = typeof rawParsed.discordWebhookUrl === "string" ? rawParsed.discordWebhookUrl.trim() : "";
+  const safeWebhook = rawWebhook && isValidDiscordWebhookUrl(rawWebhook) ? rawWebhook : "";
+
+  const usedNumbers = new Set();
+  const sanitizedTables = [];
+
+  for (const rawTable of rawParsed.tables.slice(0, MAX_TABLES_PER_ROOM)) {
+    if (!rawTable || typeof rawTable !== "object") {
+      continue;
+    }
+
+    let candidateNumber = Number.parseInt(rawTable.tableNumber, 10);
+    if (
+      Number.isNaN(candidateNumber) ||
+      candidateNumber < 1 ||
+      candidateNumber > MAX_TABLES_PER_ROOM ||
+      usedNumbers.has(candidateNumber)
+    ) {
+      candidateNumber = 1;
+      while (usedNumbers.has(candidateNumber) && candidateNumber <= MAX_TABLES_PER_ROOM) {
+        candidateNumber += 1;
+      }
+    }
+    if (candidateNumber > MAX_TABLES_PER_ROOM) {
+      break;
+    }
+    usedNumbers.add(candidateNumber);
+
+    const clampedBushes = clampTableBushCounts(
+      rawTable.uncommonBushCount,
+      rawTable.epicBushCount,
+      rawTable.legendaryBushCount
+    );
+
+    const parsedCustomMinutes = Number(rawTable.customDurationMinutes);
+    const safeCustomMinutes =
+      rawTable.customDurationMinutes !== null &&
+      rawTable.customDurationMinutes !== undefined &&
+      Number.isFinite(parsedCustomMinutes) &&
+      parsedCustomMinutes >= 1 &&
+      parsedCustomMinutes <= 1440
+        ? parsedCustomMinutes
+        : null;
+
+    const isTimerRunning = Boolean(rawTable.isTimerRunning && Number.isFinite(Number(rawTable.timerReadyAtMs)));
+    const safeReadyAtMs = isTimerRunning ? Number(rawTable.timerReadyAtMs) : null;
+    const safeStartedAtMs =
+      isTimerRunning && Number.isFinite(Number(rawTable.timerStartedAtMs))
+        ? Number(rawTable.timerStartedAtMs)
+        : null;
+
+    sanitizedTables.push({
+      ...createEmptyTableRecord(candidateNumber),
+      tableNumber: candidateNumber,
+      fanCount: clampBoosterCount(rawTable.fanCount),
+      waterPumpCount: clampBoosterCount(rawTable.waterPumpCount),
+      uvLampCount: clampBoosterCount(rawTable.uvLampCount),
+      customDurationMinutes: safeCustomMinutes,
+      uncommonBushCount: clampedBushes.uncommonBushCount,
+      epicBushCount: clampedBushes.epicBushCount,
+      legendaryBushCount: clampedBushes.legendaryBushCount,
+      isTimerRunning,
+      timerStartedAtMs: safeStartedAtMs,
+      timerReadyAtMs: safeReadyAtMs,
+      fiveMinuteWarningSent: Boolean(rawTable.fiveMinuteWarningSent),
+      readyAlertSent: Boolean(rawTable.readyAlertSent),
+      totalHarvestCount: Math.max(0, Number.parseInt(rawTable.totalHarvestCount, 10) || 0),
+      estimatedCumulativeEarnings: Math.max(0, Math.round(Number(rawTable.estimatedCumulativeEarnings) || 0)),
+    });
+  }
+
+  if (sanitizedTables.length === 0) {
+    return defaults;
+  }
+
+  sanitizedTables.sort((firstTable, secondTable) => firstTable.tableNumber - secondTable.tableNumber);
+
+  const safeRecentHarvests = Array.isArray(rawParsed.recentHarvests)
+    ? rawParsed.recentHarvests
+        .slice(0, 12)
+        .filter((entry) => entry && typeof entry === "object" && Number.isFinite(Number(entry.harvestedAtMs)))
+        .map((entry) => ({
+          tableNumber: Math.max(1, Math.min(MAX_TABLES_PER_ROOM, Number.parseInt(entry.tableNumber, 10) || 1)),
+          harvestedAtMs: Number(entry.harvestedAtMs),
+          estimatedPayout: Math.max(0, Math.round(Number(entry.estimatedPayout) || 0)),
+        }))
+    : [];
+
+  return {
+    formulaMode: safeFormulaMode,
+    warningFiveMinutesEnabled:
+      typeof rawParsed.warningFiveMinutesEnabled === "boolean" ? rawParsed.warningFiveMinutesEnabled : true,
+    soundEnabled: typeof rawParsed.soundEnabled === "boolean" ? rawParsed.soundEnabled : true,
+    notorietyBonusPercent: safeNotoriety,
+    discordWebhookUrl: safeWebhook,
+    tables: sanitizedTables,
+    recentHarvests: safeRecentHarvests,
+    totalHarvestCount: Math.max(0, Number.parseInt(rawParsed.totalHarvestCount, 10) || 0),
+    estimatedCumulativeEarnings: Math.max(0, Math.round(Number(rawParsed.estimatedCumulativeEarnings) || 0)),
+  };
+}
+
 if (typeof document !== "undefined") {
   let roomState = loadRoomStateFromStorage();
   let openSyncTableNumber = null;
   let openCustomTableNumber = null;
   let statusBannerTimeoutId = null;
+  let sharedAudioContext = null;
+  let dragDepthCounter = 0;
+
+  let loadedScreenshotImage = null;
+  let cropBoxNormalized = null;
+  let isDraggingCropBox = false;
+  let cropDragStartPoint = null;
+  let tesseractLoadPromise = null;
 
   const tablesRackElement = document.getElementById("tablesRack");
   const tablesHeadingElement = document.getElementById("tablesHeading");
@@ -238,6 +440,20 @@ if (typeof document !== "undefined") {
   const warningToggleButton = document.getElementById("warningToggleButton");
   const soundToggleButton = document.getElementById("soundToggleButton");
 
+  const syncTargetTableSelect = document.getElementById("syncTargetTableSelect");
+  const pasteScreenshotButton = document.getElementById("pasteScreenshotButton");
+  const screenshotFileInput = document.getElementById("screenshotFileInput");
+  const syncDropStage = document.getElementById("syncDropStage");
+  const syncPlaceholderText = document.getElementById("syncPlaceholderText");
+  const syncPreviewCanvas = document.getElementById("syncPreviewCanvas");
+  const syncActionRow = document.getElementById("syncActionRow");
+  const readTimerButton = document.getElementById("readTimerButton");
+  const resetCropButton = document.getElementById("resetCropButton");
+  const clearScreenshotButton = document.getElementById("clearScreenshotButton");
+  const syncProgressNote = document.getElementById("syncProgressNote");
+  const syncApplyForm = document.getElementById("syncApplyForm");
+  const detectedTimeInput = document.getElementById("detectedTimeInput");
+
   const notorietyBonusInput = document.getElementById("notorietyBonusInput");
   const enableBrowserAlertsButton = document.getElementById("enableBrowserAlertsButton");
   const discordWebhookInput = document.getElementById("discordWebhookInput");
@@ -253,20 +469,7 @@ if (typeof document !== "undefined") {
         return createDefaultRoomState();
       }
       const parsed = JSON.parse(savedText);
-      if (!parsed || !Array.isArray(parsed.tables) || parsed.tables.length === 0) {
-        return createDefaultRoomState();
-      }
-      return {
-        ...createDefaultRoomState(),
-        ...parsed,
-        tables: parsed.tables.slice(0, MAX_TABLES_PER_ROOM).map((table, index) => ({
-          ...createEmptyTableRecord(index + 1),
-          ...table,
-          fanCount: clampBoosterCount(table.fanCount),
-          waterPumpCount: clampBoosterCount(table.waterPumpCount),
-          uvLampCount: clampBoosterCount(table.uvLampCount),
-        })),
-      };
+      return sanitizeLoadedRoomState(parsed);
     } catch {
       return createDefaultRoomState();
     }
@@ -307,24 +510,30 @@ if (typeof document !== "undefined") {
       return;
     }
     try {
-      const audioContext = new AudioContextClass();
+      if (!sharedAudioContext || sharedAudioContext.state === "closed") {
+        sharedAudioContext = new AudioContextClass();
+      }
+      if (sharedAudioContext.state === "suspended") {
+        sharedAudioContext.resume().catch(() => {});
+      }
+
       const notes = isReadyTone ? [587.33, 880.0, 1174.66] : [523.25, 659.25];
       notes.forEach((frequency, index) => {
-        const oscillator = audioContext.createOscillator();
-        const gainNode = audioContext.createGain();
+        const oscillator = sharedAudioContext.createOscillator();
+        const gainNode = sharedAudioContext.createGain();
         oscillator.type = "triangle";
         oscillator.frequency.value = frequency;
-        const startTime = audioContext.currentTime + index * 0.14;
+        const startTime = sharedAudioContext.currentTime + index * 0.14;
         gainNode.gain.setValueAtTime(0.001, startTime);
         gainNode.gain.exponentialRampToValueAtTime(0.18, startTime + 0.02);
         gainNode.gain.exponentialRampToValueAtTime(0.001, startTime + 0.24);
         oscillator.connect(gainNode);
-        gainNode.connect(audioContext.destination);
+        gainNode.connect(sharedAudioContext.destination);
         oscillator.start(startTime);
         oscillator.stop(startTime + 0.25);
       });
     } catch {
-      // Browser autoplay policy may block audio before first click
+      // Browser autoplay policy may block audio before first interaction
     }
   }
 
@@ -335,7 +544,7 @@ if (typeof document !== "undefined") {
     try {
       new Notification(titleText, { body: bodyText });
     } catch {
-      // Ignore notification construction failure on unsupported mobile browsers
+      // Ignore notification failure on unsupported browsers
     }
   }
 
@@ -349,11 +558,17 @@ if (typeof document !== "undefined") {
       return;
     }
     try {
-      await fetch(webhookUrl, {
+      const response = await fetch(webhookUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content: messageContent }),
       });
+      if (!response.ok) {
+        showStatusBanner(
+          `Discord webhook returned HTTP ${response.status}. Verify that the webhook is still active.`,
+          "error"
+        );
+      }
     } catch {
       showStatusBanner("Could not reach Discord webhook URL. Check the link and your internet connection.", "error");
     }
@@ -361,6 +576,27 @@ if (typeof document !== "undefined") {
 
   function findTableByNumber(tableNumber) {
     return roomState.tables.find((table) => table.tableNumber === tableNumber) || null;
+  }
+
+  function findNextAvailableTableNumber() {
+    const usedNumbers = new Set(roomState.tables.map((table) => table.tableNumber));
+    let candidate = 1;
+    while (usedNumbers.has(candidate) && candidate <= MAX_TABLES_PER_ROOM) {
+      candidate += 1;
+    }
+    return candidate <= MAX_TABLES_PER_ROOM ? candidate : null;
+  }
+
+  function addNewGrowTable() {
+    const nextNumber = findNextAvailableTableNumber();
+    if (nextNumber === null) {
+      return;
+    }
+    roomState.tables.push(createEmptyTableRecord(nextNumber));
+    roomState.tables.sort((firstTable, secondTable) => firstTable.tableNumber - secondTable.tableNumber);
+    saveRoomStateToStorage();
+    renderEntirePage();
+    showStatusBanner(`Added Table ${nextNumber}.`);
   }
 
   function getTableCycleAndProfit(tableRecord) {
@@ -379,6 +615,59 @@ if (typeof document !== "undefined") {
       cycleSeconds
     );
     return { cycleSeconds, profit };
+  }
+
+  function buildTableCycleMetaHtml(tableRecord, isRunning, isReady, cycleSeconds) {
+    let primaryLine = "Standby";
+    if (isReady) {
+      primaryLine = "Ready now";
+    } else if (isRunning && tableRecord.timerReadyAtMs) {
+      const readyTimeText = new Date(tableRecord.timerReadyAtMs).toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+      });
+      primaryLine = `Ready ${readyTimeText}`;
+    }
+
+    const totalBoosterPercent = calculateTotalBoosterPercent(
+      tableRecord.fanCount,
+      tableRecord.waterPumpCount,
+      tableRecord.uvLampCount
+    );
+    let secondaryLine;
+    if (tableRecord.customDurationMinutes !== null && tableRecord.customDurationMinutes > 0) {
+      secondaryLine = `Custom ${formatDurationShort(cycleSeconds)}`;
+    } else if (totalBoosterPercent > 0) {
+      const boostSuffix =
+        roomState.formulaMode === "speed_multiplier"
+          ? `+${totalBoosterPercent}% spd`
+          : `-${totalBoosterPercent}%`;
+      secondaryLine = `Cycle ${formatDurationShort(cycleSeconds)} (${boostSuffix})`;
+    } else {
+      secondaryLine = `Cycle ${formatDurationShort(cycleSeconds)}`;
+    }
+
+    return `<span class="table-cycle-meta-primary">${primaryLine}</span><span>${secondaryLine}</span>`;
+  }
+
+  function buildBushCapacityPipsHtml(tableRecord) {
+    const pipClasses = [];
+    for (let index = 0; index < tableRecord.uncommonBushCount; index += 1) {
+      pipClasses.push("is-green");
+    }
+    for (let index = 0; index < tableRecord.epicBushCount; index += 1) {
+      pipClasses.push("is-purple");
+    }
+    for (let index = 0; index < tableRecord.legendaryBushCount; index += 1) {
+      pipClasses.push("is-gold");
+    }
+    while (pipClasses.length < MAX_BUSHES_PER_TABLE) {
+      pipClasses.push("");
+    }
+    return pipClasses
+      .slice(0, MAX_BUSHES_PER_TABLE)
+      .map((pipClass) => `<span class="bush-pip ${pipClass}"></span>`)
+      .join("");
   }
 
   function startTableTimer(tableRecord, overrideRemainingSeconds = null) {
@@ -420,23 +709,37 @@ if (typeof document !== "undefined") {
     tableRecord.readyAlertSent = false;
   }
 
+  function isUserTypingInInlineTableForm() {
+    const activeElement = document.activeElement;
+    if (!activeElement || !tablesRackElement.contains(activeElement)) {
+      return false;
+    }
+    return activeElement.matches('[data-role="sync-input"], [data-role="custom-input"]');
+  }
+
   function updateSettingsControls() {
     formulaToggleButton.textContent =
       roomState.formulaMode === "speed_multiplier" ? "Formula: Speed multiplier" : "Formula: Time reduction";
     warningToggleButton.textContent = `5-min warning: ${roomState.warningFiveMinutesEnabled ? "On" : "Off"}`;
+    warningToggleButton.setAttribute("aria-pressed", String(roomState.warningFiveMinutesEnabled));
+    warningToggleButton.classList.toggle("is-active", roomState.warningFiveMinutesEnabled);
+
     soundToggleButton.textContent = `Sound chime: ${roomState.soundEnabled ? "On" : "Off"}`;
+    soundToggleButton.setAttribute("aria-pressed", String(roomState.soundEnabled));
+    soundToggleButton.classList.toggle("is-active", roomState.soundEnabled);
+
     notorietyBonusInput.value = String(roomState.notorietyBonusPercent);
     discordWebhookInput.value = roomState.discordWebhookUrl || "";
     addTableButton.disabled = roomState.tables.length >= MAX_TABLES_PER_ROOM;
 
     if (typeof Notification === "undefined") {
-      enableBrowserAlertsButton.textContent = "Unsupported in this browser";
+      enableBrowserAlertsButton.textContent = "Unsupported in browser";
       enableBrowserAlertsButton.disabled = true;
     } else if (Notification.permission === "granted") {
-      enableBrowserAlertsButton.textContent = "Browser alerts enabled";
+      enableBrowserAlertsButton.textContent = "Browser alerts on";
       enableBrowserAlertsButton.disabled = true;
     } else if (Notification.permission === "denied") {
-      enableBrowserAlertsButton.textContent = "Blocked in browser settings";
+      enableBrowserAlertsButton.textContent = "Blocked in browser";
       enableBrowserAlertsButton.disabled = true;
     } else {
       enableBrowserAlertsButton.textContent = "Enable browser alerts";
@@ -451,7 +754,7 @@ if (typeof document !== "undefined") {
     if (!roomState.recentHarvests.length) {
       const emptyItem = document.createElement("li");
       emptyItem.className = "empty-log-item";
-      emptyItem.textContent = "No harvests logged yet. Click Harvest on any table when ready.";
+      emptyItem.textContent = "No harvests logged yet. Click Harvest on any bench when ready.";
       harvestLogList.appendChild(emptyItem);
       return;
     }
@@ -473,7 +776,7 @@ if (typeof document !== "undefined") {
   }
 
   function renderTablesRack() {
-    tablesHeadingElement.textContent = `Grow tables (${roomState.tables.length} of ${MAX_TABLES_PER_ROOM})`;
+    tablesHeadingElement.textContent = `Grow benches (${roomState.tables.length} of ${MAX_TABLES_PER_ROOM})`;
     tablesRackElement.innerHTML = "";
 
     const nowMs = Date.now();
@@ -500,120 +803,154 @@ if (typeof document !== "undefined") {
         : isRunning
           ? formatClockCountdown(remainingSeconds)
           : formatClockCountdown(cycleSeconds);
-
-      const readyAtLabel = isRunning
-        ? `Ready at ${new Date(tableRecord.timerReadyAtMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`
-        : `Cycle ${formatDurationShort(cycleSeconds)}`;
+      const countdownStateClass = isReady ? "is-ready" : isRunning ? "is-growing" : "";
+      const cycleMetaHtml = buildTableCycleMetaHtml(tableRecord, isRunning, isReady, cycleSeconds);
 
       const totalBushesOnTable = profit.totalBushCount;
       const canAddMoreBushes = totalBushesOnTable < MAX_BUSHES_PER_TABLE;
-      const customNote =
-        tableRecord.customDurationMinutes !== null && tableRecord.customDurationMinutes > 0
-          ? `Custom ${formatDurationShort(cycleSeconds)}`
-          : `Cycle ${formatDurationShort(cycleSeconds)}`;
-
       const showSyncRow = openSyncTableNumber === tableRecord.tableNumber;
       const showCustomRow = openCustomTableNumber === tableRecord.tableNumber;
+      const harvestCountLabel = tableRecord.totalHarvestCount === 1 ? "1 harvest" : `${tableRecord.totalHarvestCount} harvests`;
+
+      let primaryControlsHtml;
+      if (isReady) {
+        primaryControlsHtml = `
+          <button type="button" class="button-primary button-compact is-ready-action" data-action="harvest-table" data-table="${tableRecord.tableNumber}">
+            Harvest now
+          </button>
+          <button type="button" class="button-secondary button-compact" data-action="stop-table" data-table="${tableRecord.tableNumber}">
+            Stop
+          </button>
+        `;
+      } else if (isRunning) {
+        primaryControlsHtml = `
+          <button type="button" class="button-secondary button-compact" data-action="stop-table" data-table="${tableRecord.tableNumber}">
+            Stop
+          </button>
+          <button type="button" class="button-secondary button-compact" data-action="harvest-table" data-table="${tableRecord.tableNumber}">
+            Harvest
+          </button>
+        `;
+      } else {
+        primaryControlsHtml = `
+          <button type="button" class="button-primary button-compact" data-action="start-table" data-table="${tableRecord.tableNumber}">
+            Start
+          </button>
+          <button type="button" class="button-secondary button-compact" data-action="harvest-table" data-table="${tableRecord.tableNumber}">
+            Harvest
+          </button>
+        `;
+      }
 
       cardElement.innerHTML = `
         <div class="table-top-row">
           <div class="table-title-group">
+            <span class="table-code">T${tableRecord.tableNumber}</span>
             <h3 class="table-title">Table ${tableRecord.tableNumber}</h3>
             <span class="table-status-pill ${statusClass}" data-role="status-pill">${statusLabel}</span>
           </div>
           ${
             roomState.tables.length > 1
-              ? `<button type="button" class="button-ghost button-compact" data-action="remove-table" data-table="${tableRecord.tableNumber}">Remove</button>`
+              ? `<button type="button" class="button-ghost button-compact" data-action="remove-table" data-table="${tableRecord.tableNumber}" aria-label="Remove Table ${tableRecord.tableNumber}">Remove</button>`
               : ""
           }
         </div>
 
         <div class="table-clock-panel">
           <div class="table-clock-header">
-            <span class="table-countdown tabular-number ${isReady ? "is-ready" : ""}" data-role="countdown">${countdownDisplay}</span>
-            <span class="table-cycle-meta" data-role="cycle-meta">${readyAtLabel}<br />${customNote}</span>
+            <span class="table-countdown tabular-number ${countdownStateClass}" data-role="countdown">${countdownDisplay}</span>
+            <span class="table-cycle-meta" data-role="cycle-meta">${cycleMetaHtml}</span>
           </div>
-          <div class="progress-track">
+          <div class="progress-track" data-role="progress-track" role="progressbar" aria-label="Table ${tableRecord.tableNumber} grow progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <div class="progress-fill ${isReady ? "is-ready" : ""}" data-role="progress-fill"></div>
           </div>
         </div>
 
         <div class="table-controls-row">
-          <button type="button" class="button-primary button-compact ${isReady ? "is-ready-action" : ""}" data-action="harvest-table" data-table="${tableRecord.tableNumber}">
-            Harvested (restart)
+          ${primaryControlsHtml}
+          <button type="button" class="button-ghost button-compact" data-action="toggle-sync-row" data-table="${tableRecord.tableNumber}" aria-expanded="${showSyncRow}">
+            Sync
           </button>
-          <button type="button" class="button-secondary button-compact" data-action="${isRunning ? "stop-table" : "start-table"}" data-table="${tableRecord.tableNumber}">
-            ${isRunning ? "Stop" : "Start"}
-          </button>
-          <button type="button" class="button-ghost button-compact" data-action="toggle-sync-row" data-table="${tableRecord.tableNumber}">
-            Sync time
-          </button>
-          <button type="button" class="button-ghost button-compact" data-action="toggle-custom-row" data-table="${tableRecord.tableNumber}">
-            Custom min
+          <button type="button" class="button-ghost button-compact" data-action="toggle-custom-row" data-table="${tableRecord.tableNumber}" aria-expanded="${showCustomRow}">
+            Custom
           </button>
         </div>
 
         ${
           showSyncRow
-            ? `<div class="inline-sync-bar">
-                <input type="text" data-role="sync-input" placeholder="Remaining (e.g. 14:30 or 18)" />
-                <button type="button" class="button-primary button-compact" data-action="apply-sync" data-table="${tableRecord.tableNumber}">Set</button>
-              </div>`
+            ? `<form class="inline-sync-bar" data-form-action="apply-sync" data-table="${tableRecord.tableNumber}">
+                <input type="text" data-role="sync-input" placeholder="Remaining (e.g. 14:30 or 18)" aria-label="Remaining time for Table ${tableRecord.tableNumber}" />
+                <button type="submit" class="button-primary button-compact" data-action="apply-sync" data-table="${tableRecord.tableNumber}">Set</button>
+              </form>`
             : ""
         }
 
         ${
           showCustomRow
-            ? `<div class="inline-sync-bar">
-                <input type="text" data-role="custom-input" value="${tableRecord.customDurationMinutes || ""}" placeholder="Custom minutes (blank clears)" />
-                <button type="button" class="button-primary button-compact" data-action="apply-custom" data-table="${tableRecord.tableNumber}">Save</button>
-              </div>`
+            ? `<form class="inline-sync-bar" data-form-action="apply-custom" data-table="${tableRecord.tableNumber}">
+                <input type="text" data-role="custom-input" value="${tableRecord.customDurationMinutes || ""}" placeholder="Custom minutes (blank clears)" aria-label="Custom cycle minutes for Table ${tableRecord.tableNumber}" />
+                <button type="submit" class="button-primary button-compact" data-action="apply-custom" data-table="${tableRecord.tableNumber}">Save</button>
+              </form>`
             : ""
         }
 
         <div>
-          <p class="sub-label">Boosters on Table ${tableRecord.tableNumber} (1 max each)</p>
+          <p class="sub-label">Boosters (1 max each)</p>
           <div class="boosters-row">
-            <button type="button" class="booster-toggle-button ${tableRecord.fanCount > 0 ? "is-active" : ""}" data-action="cycle-fan" data-table="${tableRecord.tableNumber}">
-              <span class="booster-name">Fan</span>
-              <span class="booster-count tabular-number">${tableRecord.fanCount > 0 ? "On (+12%)" : "Off"}</span>
+            <button type="button" class="booster-toggle-button is-fan ${tableRecord.fanCount > 0 ? "is-active" : ""}" data-action="cycle-fan" data-table="${tableRecord.tableNumber}" aria-pressed="${tableRecord.fanCount > 0}">
+              <span class="booster-toggle-header">
+                <span class="booster-indicator" aria-hidden="true"></span>
+                <span class="booster-name">Fan</span>
+              </span>
+              <span class="booster-state tabular-number">${tableRecord.fanCount > 0 ? "+12% on" : "Off"}</span>
             </button>
-            <button type="button" class="booster-toggle-button ${tableRecord.waterPumpCount > 0 ? "is-active" : ""}" data-action="cycle-pump" data-table="${tableRecord.tableNumber}">
-              <span class="booster-name">Water pump</span>
-              <span class="booster-count tabular-number">${tableRecord.waterPumpCount > 0 ? "On (+14%)" : "Off"}</span>
+            <button type="button" class="booster-toggle-button is-pump ${tableRecord.waterPumpCount > 0 ? "is-active" : ""}" data-action="cycle-pump" data-table="${tableRecord.tableNumber}" aria-pressed="${tableRecord.waterPumpCount > 0}">
+              <span class="booster-toggle-header">
+                <span class="booster-indicator" aria-hidden="true"></span>
+                <span class="booster-name">Water pump</span>
+              </span>
+              <span class="booster-state tabular-number">${tableRecord.waterPumpCount > 0 ? "+14% on" : "Off"}</span>
             </button>
-            <button type="button" class="booster-toggle-button is-uv ${tableRecord.uvLampCount > 0 ? "is-active" : ""}" data-action="cycle-uv" data-table="${tableRecord.tableNumber}">
-              <span class="booster-name">UV lamp</span>
-              <span class="booster-count tabular-number">${tableRecord.uvLampCount > 0 ? "On (+24%)" : "Off"}</span>
+            <button type="button" class="booster-toggle-button is-uv ${tableRecord.uvLampCount > 0 ? "is-active" : ""}" data-action="cycle-uv" data-table="${tableRecord.tableNumber}" aria-pressed="${tableRecord.uvLampCount > 0}">
+              <span class="booster-toggle-header">
+                <span class="booster-indicator" aria-hidden="true"></span>
+                <span class="booster-name">UV lamp</span>
+              </span>
+              <span class="booster-state tabular-number">${tableRecord.uvLampCount > 0 ? "+24% on" : "Off"}</span>
             </button>
           </div>
         </div>
 
         <div>
-          <p class="sub-label">Bushes on Table ${tableRecord.tableNumber} (${totalBushesOnTable} of ${MAX_BUSHES_PER_TABLE})</p>
+          <div class="bushes-header-row">
+            <p class="sub-label">Bushes (${totalBushesOnTable} of ${MAX_BUSHES_PER_TABLE})</p>
+            <div class="bush-capacity-pips" aria-hidden="true">
+              ${buildBushCapacityPipsHtml(tableRecord)}
+            </div>
+          </div>
           <div class="bushes-row">
             <div class="bush-stepper is-green">
               <span class="bush-label">Green ($4k)</span>
               <div class="stepper-controls">
-                <button type="button" class="stepper-button" data-action="bush-delta" data-rarity="uncommonBushCount" data-delta="-1" data-table="${tableRecord.tableNumber}" ${tableRecord.uncommonBushCount <= 0 ? "disabled" : ""}>−</button>
+                <button type="button" class="stepper-button" data-action="bush-delta" data-rarity="uncommonBushCount" data-delta="-1" data-table="${tableRecord.tableNumber}" aria-label="Remove one Green bush from Table ${tableRecord.tableNumber}" ${tableRecord.uncommonBushCount <= 0 ? "disabled" : ""}>−</button>
                 <span class="stepper-value tabular-number">${tableRecord.uncommonBushCount}</span>
-                <button type="button" class="stepper-button" data-action="bush-delta" data-rarity="uncommonBushCount" data-delta="1" data-table="${tableRecord.tableNumber}" ${!canAddMoreBushes ? "disabled" : ""}>+</button>
+                <button type="button" class="stepper-button" data-action="bush-delta" data-rarity="uncommonBushCount" data-delta="1" data-table="${tableRecord.tableNumber}" aria-label="Add one Green bush to Table ${tableRecord.tableNumber}" ${!canAddMoreBushes ? "disabled" : ""}>+</button>
               </div>
             </div>
             <div class="bush-stepper is-purple">
               <span class="bush-label">Purple ($6k)</span>
               <div class="stepper-controls">
-                <button type="button" class="stepper-button" data-action="bush-delta" data-rarity="epicBushCount" data-delta="-1" data-table="${tableRecord.tableNumber}" ${tableRecord.epicBushCount <= 0 ? "disabled" : ""}>−</button>
+                <button type="button" class="stepper-button" data-action="bush-delta" data-rarity="epicBushCount" data-delta="-1" data-table="${tableRecord.tableNumber}" aria-label="Remove one Purple bush from Table ${tableRecord.tableNumber}" ${tableRecord.epicBushCount <= 0 ? "disabled" : ""}>−</button>
                 <span class="stepper-value tabular-number">${tableRecord.epicBushCount}</span>
-                <button type="button" class="stepper-button" data-action="bush-delta" data-rarity="epicBushCount" data-delta="1" data-table="${tableRecord.tableNumber}" ${!canAddMoreBushes ? "disabled" : ""}>+</button>
+                <button type="button" class="stepper-button" data-action="bush-delta" data-rarity="epicBushCount" data-delta="1" data-table="${tableRecord.tableNumber}" aria-label="Add one Purple bush to Table ${tableRecord.tableNumber}" ${!canAddMoreBushes ? "disabled" : ""}>+</button>
               </div>
             </div>
             <div class="bush-stepper is-gold">
               <span class="bush-label">Gold ($8k)</span>
               <div class="stepper-controls">
-                <button type="button" class="stepper-button" data-action="bush-delta" data-rarity="legendaryBushCount" data-delta="-1" data-table="${tableRecord.tableNumber}" ${tableRecord.legendaryBushCount <= 0 ? "disabled" : ""}>−</button>
+                <button type="button" class="stepper-button" data-action="bush-delta" data-rarity="legendaryBushCount" data-delta="-1" data-table="${tableRecord.tableNumber}" aria-label="Remove one Gold bush from Table ${tableRecord.tableNumber}" ${tableRecord.legendaryBushCount <= 0 ? "disabled" : ""}>−</button>
                 <span class="stepper-value tabular-number">${tableRecord.legendaryBushCount}</span>
-                <button type="button" class="stepper-button" data-action="bush-delta" data-rarity="legendaryBushCount" data-delta="1" data-table="${tableRecord.tableNumber}" ${!canAddMoreBushes ? "disabled" : ""}>+</button>
+                <button type="button" class="stepper-button" data-action="bush-delta" data-rarity="legendaryBushCount" data-delta="1" data-table="${tableRecord.tableNumber}" aria-label="Add one Gold bush to Table ${tableRecord.tableNumber}" ${!canAddMoreBushes ? "disabled" : ""}>+</button>
               </div>
             </div>
           </div>
@@ -625,12 +962,25 @@ if (typeof document !== "undefined") {
               ? `Avg ${formatDollars(profit.averageHarvestDollars)}/harvest (${formatDollars(profit.averageHourlyDollars)}/hr)`
               : "Set bushes to estimate payout"
           }</span>
-          <span>${tableRecord.totalHarvestCount} harvests</span>
+          <span>${harvestCountLabel}</span>
         </div>
       `;
 
       tablesRackElement.appendChild(cardElement);
     });
+
+    const nextTableNumber = findNextAvailableTableNumber();
+    if (nextTableNumber !== null) {
+      const addSlotButton = document.createElement("button");
+      addSlotButton.type = "button";
+      addSlotButton.className = "add-table-slot";
+      addSlotButton.dataset.action = "add-table-inline";
+      addSlotButton.innerHTML = `
+        <span class="add-table-slot-title">+ Add Table ${nextTableNumber}</span>
+        <span class="add-table-slot-hint">Track up to ${MAX_TABLES_PER_ROOM} benches with independent timers and boosters</span>
+      `;
+      tablesRackElement.appendChild(addSlotButton);
+    }
 
     updateLiveCountdownsAndMetrics();
   }
@@ -699,8 +1049,11 @@ if (typeof document !== "undefined") {
       }
 
       const countdownElement = cardElement.querySelector('[data-role="countdown"]');
+      const cycleMetaElement = cardElement.querySelector('[data-role="cycle-meta"]');
+      const progressTrackElement = cardElement.querySelector('[data-role="progress-track"]');
       const progressFillElement = cardElement.querySelector('[data-role="progress-fill"]');
       const statusPillElement = cardElement.querySelector('[data-role="status-pill"]');
+      const harvestButtonElement = cardElement.querySelector('[data-action="harvest-table"]');
 
       let progressPercent = 0;
       if (isReady) {
@@ -718,6 +1071,13 @@ if (typeof document !== "undefined") {
             ? formatClockCountdown(remainingSeconds)
             : formatClockCountdown(cycleSeconds);
         countdownElement.classList.toggle("is-ready", isReady);
+        countdownElement.classList.toggle("is-growing", isRunning && !isReady);
+      }
+      if (cycleMetaElement) {
+        cycleMetaElement.innerHTML = buildTableCycleMetaHtml(tableRecord, isRunning, isReady, cycleSeconds);
+      }
+      if (progressTrackElement) {
+        progressTrackElement.setAttribute("aria-valuenow", String(Math.round(progressPercent)));
       }
       if (progressFillElement) {
         progressFillElement.style.width = `${progressPercent.toFixed(1)}%`;
@@ -728,25 +1088,38 @@ if (typeof document !== "undefined") {
         statusPillElement.classList.toggle("is-ready", isReady);
         statusPillElement.classList.toggle("is-growing", isRunning && !isReady);
       }
+      if (harvestButtonElement) {
+        harvestButtonElement.textContent = isReady ? "Harvest now" : "Harvest";
+        harvestButtonElement.classList.toggle("button-primary", isReady);
+        harvestButtonElement.classList.toggle("is-ready-action", isReady);
+        harvestButtonElement.classList.toggle("button-secondary", !isReady);
+      }
       cardElement.classList.toggle("is-ready", isReady);
       cardElement.classList.toggle("is-growing", isRunning && !isReady);
     });
 
     if (readyCount > 0) {
-      nextHarvestReadoutElement.textContent = `${readyCount} table${readyCount > 1 ? "s" : ""} ready now`;
+      nextHarvestReadoutElement.textContent = `${readyCount} bench${readyCount > 1 ? "es" : ""} ready now`;
       nextHarvestReadoutElement.classList.add("is-ready");
+      nextHarvestReadoutElement.classList.remove("is-growing");
       harvestReadyButton.textContent = `Harvest ready (${readyCount})`;
       harvestReadyButton.classList.add("is-ready-action");
+      document.title = `READY (${readyCount}) — ROB RUN`;
     } else if (soonestReadySeconds !== null) {
-      nextHarvestReadoutElement.textContent = `Table ${soonestTableNumber} in ${formatClockCountdown(soonestReadySeconds)}`;
+      const soonestClock = formatClockCountdown(soonestReadySeconds);
+      nextHarvestReadoutElement.textContent = `T${soonestTableNumber} in ${soonestClock}`;
       nextHarvestReadoutElement.classList.remove("is-ready");
+      nextHarvestReadoutElement.classList.add("is-growing");
       harvestReadyButton.textContent = "Harvest all";
       harvestReadyButton.classList.remove("is-ready-action");
+      document.title = `${soonestClock} T${soonestTableNumber} — ROB RUN`;
     } else {
       nextHarvestReadoutElement.textContent = "No active timers";
       nextHarvestReadoutElement.classList.remove("is-ready");
+      nextHarvestReadoutElement.classList.remove("is-growing");
       harvestReadyButton.textContent = "Harvest all";
       harvestReadyButton.classList.remove("is-ready-action");
+      document.title = "ROB RUN Grow Room Timer";
     }
 
     combinedHourlyReadoutElement.textContent = `${formatDollars(combinedHourlyDollars)}/hr`;
@@ -754,15 +1127,122 @@ if (typeof document !== "undefined") {
 
     if (stateChangedByAlert) {
       saveRoomStateToStorage();
-      renderTablesRack();
+      if (!isUserTypingInInlineTableForm()) {
+        renderTablesRack();
+      }
+    }
+  }
+
+  function updateSyncTargetDropdown() {
+    const previousSelection = Number.parseInt(syncTargetTableSelect.value, 10);
+    syncTargetTableSelect.innerHTML = "";
+    roomState.tables.forEach((tableRecord) => {
+      const optionElement = document.createElement("option");
+      optionElement.value = String(tableRecord.tableNumber);
+      optionElement.textContent = `Table ${tableRecord.tableNumber}`;
+      syncTargetTableSelect.appendChild(optionElement);
+    });
+    if (roomState.tables.some((table) => table.tableNumber === previousSelection)) {
+      syncTargetTableSelect.value = String(previousSelection);
     }
   }
 
   function renderEntirePage() {
     updateSettingsControls();
+    updateSyncTargetDropdown();
     renderTablesRack();
     renderHarvestLog();
   }
+
+  function applyInlineSyncForm(tableNumber, cardElement) {
+    const tableRecord = findTableByNumber(tableNumber);
+    if (!tableRecord) {
+      return;
+    }
+    const syncInput = cardElement ? cardElement.querySelector('[data-role="sync-input"]') : null;
+    const parsedSeconds = parseMinutesOrClockInput(syncInput ? syncInput.value : "");
+    if (!parsedSeconds) {
+      showStatusBanner("Enter a positive remaining time like 14:30 or 18.", "error");
+      if (syncInput) {
+        syncInput.focus();
+      }
+      return;
+    }
+    startTableTimer(tableRecord, parsedSeconds);
+    openSyncTableNumber = null;
+    saveRoomStateToStorage();
+    renderEntirePage();
+    showStatusBanner(`Synced Table ${tableNumber} to ${formatClockCountdown(parsedSeconds)} remaining.`);
+  }
+
+  function applyInlineCustomForm(tableNumber, cardElement) {
+    const tableRecord = findTableByNumber(tableNumber);
+    if (!tableRecord) {
+      return;
+    }
+    const customInput = cardElement ? cardElement.querySelector('[data-role="custom-input"]') : null;
+    const rawCustom = customInput ? customInput.value.trim() : "";
+    if (rawCustom === "" || rawCustom === "0") {
+      tableRecord.customDurationMinutes = null;
+      openCustomTableNumber = null;
+      saveRoomStateToStorage();
+      renderEntirePage();
+      showStatusBanner(`Cleared custom timer on Table ${tableNumber}.`);
+      return;
+    }
+    const parsedSeconds = parseMinutesOrClockInput(rawCustom);
+    if (!parsedSeconds || parsedSeconds < MINIMUM_CYCLE_SECONDS) {
+      showStatusBanner("Custom duration must be at least 1 minute (e.g. 30 or 45:36).", "error");
+      if (customInput) {
+        customInput.focus();
+      }
+      return;
+    }
+    tableRecord.customDurationMinutes = parsedSeconds / 60;
+    openCustomTableNumber = null;
+    saveRoomStateToStorage();
+    renderEntirePage();
+    showStatusBanner(`Set Table ${tableNumber} custom cycle to ${formatDurationShort(parsedSeconds)}.`);
+  }
+
+  function focusInlineTableInput(tableNumber, inputRole) {
+    const cardElement = tablesRackElement.querySelector(`[data-table-number="${tableNumber}"]`);
+    const targetInput = cardElement ? cardElement.querySelector(`[data-role="${inputRole}"]`) : null;
+    if (targetInput) {
+      targetInput.focus();
+      targetInput.select();
+    }
+  }
+
+  tablesRackElement.addEventListener("submit", (submitEvent) => {
+    const inlineForm = submitEvent.target.closest("form[data-form-action]");
+    if (!inlineForm) {
+      return;
+    }
+    submitEvent.preventDefault();
+    const formAction = inlineForm.dataset.formAction;
+    const tableNumber = Number.parseInt(inlineForm.dataset.table, 10);
+    const cardElement = inlineForm.closest(".table-unit");
+
+    if (formAction === "apply-sync") {
+      applyInlineSyncForm(tableNumber, cardElement);
+    } else if (formAction === "apply-custom") {
+      applyInlineCustomForm(tableNumber, cardElement);
+    }
+  });
+
+  tablesRackElement.addEventListener("keydown", (keyEvent) => {
+    if (keyEvent.key !== "Escape") {
+      return;
+    }
+    const inlineForm = keyEvent.target.closest("form[data-form-action]");
+    if (!inlineForm) {
+      return;
+    }
+    openSyncTableNumber = null;
+    openCustomTableNumber = null;
+    renderTablesRack();
+  });
 
   tablesRackElement.addEventListener("click", (clickEvent) => {
     const actionButton = clickEvent.target.closest("[data-action]");
@@ -771,11 +1251,21 @@ if (typeof document !== "undefined") {
     }
 
     const actionName = actionButton.dataset.action;
+    if (actionName === "add-table-inline") {
+      addNewGrowTable();
+      return;
+    }
+    if (actionName === "apply-sync" || actionName === "apply-custom") {
+      return;
+    }
+
     const tableNumber = Number.parseInt(actionButton.dataset.table, 10);
     const tableRecord = findTableByNumber(tableNumber);
     if (!tableRecord) {
       return;
     }
+
+    let focusRoleAfterRender = null;
 
     if (actionName === "harvest-table") {
       harvestTableAndRestart(tableRecord);
@@ -789,37 +1279,14 @@ if (typeof document !== "undefined") {
     } else if (actionName === "toggle-sync-row") {
       openSyncTableNumber = openSyncTableNumber === tableNumber ? null : tableNumber;
       openCustomTableNumber = null;
+      if (openSyncTableNumber === tableNumber) {
+        focusRoleAfterRender = "sync-input";
+      }
     } else if (actionName === "toggle-custom-row") {
       openCustomTableNumber = openCustomTableNumber === tableNumber ? null : tableNumber;
       openSyncTableNumber = null;
-    } else if (actionName === "apply-sync") {
-      const cardElement = actionButton.closest(".table-unit");
-      const syncInput = cardElement ? cardElement.querySelector('[data-role="sync-input"]') : null;
-      const parsedSeconds = parseMinutesOrClockInput(syncInput ? syncInput.value : "");
-      if (!parsedSeconds) {
-        showStatusBanner("Enter a positive remaining time like 14:30 or 18.", "error");
-        return;
-      }
-      startTableTimer(tableRecord, parsedSeconds);
-      openSyncTableNumber = null;
-      showStatusBanner(`Synced Table ${tableNumber} to ${formatClockCountdown(parsedSeconds)} remaining.`);
-    } else if (actionName === "apply-custom") {
-      const cardElement = actionButton.closest(".table-unit");
-      const customInput = cardElement ? cardElement.querySelector('[data-role="custom-input"]') : null;
-      const rawCustom = customInput ? customInput.value.trim() : "";
-      if (rawCustom === "" || rawCustom === "0") {
-        tableRecord.customDurationMinutes = null;
-        openCustomTableNumber = null;
-        showStatusBanner(`Cleared custom timer on Table ${tableNumber}.`);
-      } else {
-        const parsedSeconds = parseMinutesOrClockInput(rawCustom);
-        if (!parsedSeconds || parsedSeconds < MINIMUM_CYCLE_SECONDS) {
-          showStatusBanner("Custom duration must be at least 1 minute (e.g. 30 or 45:36).", "error");
-          return;
-        }
-        tableRecord.customDurationMinutes = parsedSeconds / 60;
-        openCustomTableNumber = null;
-        showStatusBanner(`Set Table ${tableNumber} custom cycle to ${formatDurationShort(parsedSeconds)}.`);
+      if (openCustomTableNumber === tableNumber) {
+        focusRoleAfterRender = "custom-input";
       }
     } else if (actionName === "cycle-fan") {
       tableRecord.fanCount = tableRecord.fanCount > 0 ? 0 : 1;
@@ -849,11 +1316,21 @@ if (typeof document !== "undefined") {
         return;
       }
       roomState.tables = roomState.tables.filter((table) => table.tableNumber !== tableNumber);
+      if (openSyncTableNumber === tableNumber) {
+        openSyncTableNumber = null;
+      }
+      if (openCustomTableNumber === tableNumber) {
+        openCustomTableNumber = null;
+      }
       showStatusBanner(`Removed Table ${tableNumber}.`);
     }
 
     saveRoomStateToStorage();
     renderEntirePage();
+
+    if (focusRoleAfterRender) {
+      focusInlineTableInput(tableNumber, focusRoleAfterRender);
+    }
   });
 
   harvestReadyButton.addEventListener("click", () => {
@@ -888,21 +1365,7 @@ if (typeof document !== "undefined") {
     showStatusBanner("Stopped all table timers.");
   });
 
-  addTableButton.addEventListener("click", () => {
-    if (roomState.tables.length >= MAX_TABLES_PER_ROOM) {
-      return;
-    }
-    const usedNumbers = new Set(roomState.tables.map((table) => table.tableNumber));
-    let nextNumber = 1;
-    while (usedNumbers.has(nextNumber) && nextNumber <= MAX_TABLES_PER_ROOM) {
-      nextNumber += 1;
-    }
-    roomState.tables.push(createEmptyTableRecord(nextNumber));
-    roomState.tables.sort((firstTable, secondTable) => firstTable.tableNumber - secondTable.tableNumber);
-    saveRoomStateToStorage();
-    renderEntirePage();
-    showStatusBanner(`Added Table ${nextNumber}.`);
-  });
+  addTableButton.addEventListener("click", addNewGrowTable);
 
   formulaToggleButton.addEventListener("click", () => {
     roomState.formulaMode =
@@ -926,7 +1389,9 @@ if (typeof document !== "undefined") {
   notorietyBonusInput.addEventListener("change", () => {
     const parsedBonus = Number(notorietyBonusInput.value);
     roomState.notorietyBonusPercent =
-      Number.isFinite(parsedBonus) && parsedBonus >= 0 && parsedBonus <= 500 ? parsedBonus : 0;
+      Number.isFinite(parsedBonus) && parsedBonus >= 0 && parsedBonus <= MAX_NOTORIETY_BONUS_PERCENT
+        ? Math.round(parsedBonus)
+        : 0;
     saveRoomStateToStorage();
     renderEntirePage();
   });
@@ -956,12 +1421,19 @@ if (typeof document !== "undefined") {
   });
 
   testAlarmButton.addEventListener("click", () => {
+    if (testAlarmButton.disabled) {
+      return;
+    }
+    testAlarmButton.disabled = true;
+    testAlarmButton.textContent = "Test alarm (5s...)";
     showStatusBanner("Test alarm armed. Firing in 5 seconds...");
     window.setTimeout(() => {
       playAlertChime(true);
       sendBrowserNotification("ROB RUN Test Alarm", "Your browser alert chime and notification are working.");
       sendOptionalDiscordWebhook("🧪 **[TEST ALARM]** 🌿 ROB RUN web timer webhook ping succeeded!");
       showStatusBanner("Test alarm fired! Sound, browser alert, and webhook (if set) triggered.", "warning");
+      testAlarmButton.disabled = false;
+      testAlarmButton.textContent = "Test alarm (5s)";
     }, 5000);
   });
 
@@ -985,6 +1457,328 @@ if (typeof document !== "undefined") {
     showStatusBanner("Wipe reset complete. Tables, boosters, and bush counts were preserved.");
   });
 
+  function drawSyncPreviewCanvas() {
+    if (!loadedScreenshotImage) {
+      syncPreviewCanvas.hidden = true;
+      syncPlaceholderText.hidden = false;
+      syncActionRow.hidden = true;
+      return;
+    }
+
+    const maxPreviewWidth = 460;
+    const scaleRatio = Math.min(1, maxPreviewWidth / loadedScreenshotImage.width);
+    const canvasWidth = Math.max(1, Math.round(loadedScreenshotImage.width * scaleRatio));
+    const canvasHeight = Math.max(1, Math.round(loadedScreenshotImage.height * scaleRatio));
+
+    syncPreviewCanvas.width = canvasWidth;
+    syncPreviewCanvas.height = canvasHeight;
+    syncPreviewCanvas.hidden = false;
+    syncPlaceholderText.hidden = true;
+    syncActionRow.hidden = false;
+
+    const context = syncPreviewCanvas.getContext("2d");
+    context.clearRect(0, 0, canvasWidth, canvasHeight);
+    context.drawImage(loadedScreenshotImage, 0, 0, canvasWidth, canvasHeight);
+
+    if (cropBoxNormalized) {
+      const rectX = cropBoxNormalized.x * canvasWidth;
+      const rectY = cropBoxNormalized.y * canvasHeight;
+      const rectW = cropBoxNormalized.w * canvasWidth;
+      const rectH = cropBoxNormalized.h * canvasHeight;
+
+      context.fillStyle = "rgba(19, 31, 26, 0.55)";
+      context.fillRect(0, 0, canvasWidth, canvasHeight);
+      context.drawImage(
+        loadedScreenshotImage,
+        cropBoxNormalized.x * loadedScreenshotImage.width,
+        cropBoxNormalized.y * loadedScreenshotImage.height,
+        cropBoxNormalized.w * loadedScreenshotImage.width,
+        cropBoxNormalized.h * loadedScreenshotImage.height,
+        rectX,
+        rectY,
+        rectW,
+        rectH
+      );
+      context.strokeStyle = "#f2b035";
+      context.lineWidth = 2;
+      context.strokeRect(rectX, rectY, rectW, rectH);
+    }
+  }
+
+  function loadScreenshotBlob(imageBlob) {
+    const objectUrl = URL.createObjectURL(imageBlob);
+    const previewImage = new Image();
+    previewImage.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      loadedScreenshotImage = previewImage;
+      cropBoxNormalized = null;
+      syncApplyForm.hidden = true;
+      syncProgressNote.hidden = true;
+      drawSyncPreviewCanvas();
+      showStatusBanner("Screenshot loaded. Drag around the timer if needed, then click Read timer.");
+    };
+    previewImage.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      showStatusBanner("Could not open that image file.", "error");
+    };
+    previewImage.src = objectUrl;
+  }
+
+  function getCanvasNormalizedPoint(pointerEvent) {
+    const bounds = syncPreviewCanvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (pointerEvent.clientX - bounds.left) / bounds.width)),
+      y: Math.max(0, Math.min(1, (pointerEvent.clientY - bounds.top) / bounds.height)),
+    };
+  }
+
+  function stopCropBoxDrag() {
+    isDraggingCropBox = false;
+    cropDragStartPoint = null;
+  }
+
+  syncPreviewCanvas.addEventListener("pointerdown", (pointerEvent) => {
+    if (!loadedScreenshotImage) {
+      return;
+    }
+    syncPreviewCanvas.setPointerCapture(pointerEvent.pointerId);
+    isDraggingCropBox = true;
+    cropDragStartPoint = getCanvasNormalizedPoint(pointerEvent);
+    cropBoxNormalized = null;
+    drawSyncPreviewCanvas();
+  });
+
+  syncPreviewCanvas.addEventListener("pointermove", (pointerEvent) => {
+    if (!isDraggingCropBox || !cropDragStartPoint) {
+      return;
+    }
+    const currentPoint = getCanvasNormalizedPoint(pointerEvent);
+    const width = Math.abs(currentPoint.x - cropDragStartPoint.x);
+    const height = Math.abs(currentPoint.y - cropDragStartPoint.y);
+    if (width > 0.02 && height > 0.02) {
+      cropBoxNormalized = {
+        x: Math.min(cropDragStartPoint.x, currentPoint.x),
+        y: Math.min(cropDragStartPoint.y, currentPoint.y),
+        w: width,
+        h: height,
+      };
+      drawSyncPreviewCanvas();
+    }
+  });
+
+  syncPreviewCanvas.addEventListener("pointerup", stopCropBoxDrag);
+  syncPreviewCanvas.addEventListener("pointercancel", stopCropBoxDrag);
+
+  window.addEventListener("paste", (pasteEvent) => {
+    const items = pasteEvent.clipboardData ? pasteEvent.clipboardData.items : [];
+    for (const item of items) {
+      if (item.type && item.type.startsWith("image/")) {
+        const pastedImage = item.getAsFile();
+        if (pastedImage) {
+          loadScreenshotBlob(pastedImage);
+          return;
+        }
+      }
+    }
+  });
+
+  pasteScreenshotButton.addEventListener("click", async () => {
+    if (navigator.clipboard && navigator.clipboard.read) {
+      try {
+        const clipboardItems = await navigator.clipboard.read();
+        for (const item of clipboardItems) {
+          const imageType = item.types.find((typeName) => typeName.startsWith("image/"));
+          if (imageType) {
+            const imageBlob = await item.getType(imageType);
+            loadScreenshotBlob(imageBlob);
+            return;
+          }
+        }
+        showStatusBanner("No image on your clipboard. Take a screenshot first, then press Ctrl+V.", "warning");
+        return;
+      } catch {
+        // Fall back to standard Ctrl+V guidance
+      }
+    }
+    showStatusBanner("Take a screenshot (Win+Shift+S), click this page, and press Ctrl+V.");
+  });
+
+  screenshotFileInput.addEventListener("change", () => {
+    const selectedFile = screenshotFileInput.files && screenshotFileInput.files[0];
+    if (selectedFile) {
+      loadScreenshotBlob(selectedFile);
+      screenshotFileInput.value = "";
+    }
+  });
+
+  syncDropStage.addEventListener("dragenter", (dragEvent) => {
+    dragEvent.preventDefault();
+    dragDepthCounter += 1;
+    syncDropStage.classList.add("is-dragover");
+  });
+
+  syncDropStage.addEventListener("dragover", (dragEvent) => {
+    dragEvent.preventDefault();
+  });
+
+  syncDropStage.addEventListener("dragleave", () => {
+    dragDepthCounter = Math.max(0, dragDepthCounter - 1);
+    if (dragDepthCounter === 0) {
+      syncDropStage.classList.remove("is-dragover");
+    }
+  });
+
+  syncDropStage.addEventListener("drop", (dropEvent) => {
+    dropEvent.preventDefault();
+    dragDepthCounter = 0;
+    syncDropStage.classList.remove("is-dragover");
+    const droppedFile = dropEvent.dataTransfer && dropEvent.dataTransfer.files[0];
+    if (droppedFile && droppedFile.type.startsWith("image/")) {
+      loadScreenshotBlob(droppedFile);
+    }
+  });
+
+  resetCropButton.addEventListener("click", () => {
+    cropBoxNormalized = null;
+    drawSyncPreviewCanvas();
+  });
+
+  clearScreenshotButton.addEventListener("click", () => {
+    loadedScreenshotImage = null;
+    cropBoxNormalized = null;
+    syncApplyForm.hidden = true;
+    syncProgressNote.hidden = true;
+    drawSyncPreviewCanvas();
+  });
+
+  function ensureTesseractReady() {
+    if (window.Tesseract) {
+      return Promise.resolve(window.Tesseract);
+    }
+    if (tesseractLoadPromise) {
+      return tesseractLoadPromise;
+    }
+    tesseractLoadPromise = new Promise((resolve, reject) => {
+      const scriptTag = document.createElement("script");
+      scriptTag.src = TESSERACT_CDN_URL;
+      scriptTag.onload = () => {
+        if (window.Tesseract) {
+          resolve(window.Tesseract);
+        } else {
+          tesseractLoadPromise = null;
+          scriptTag.remove();
+          reject(new Error("OCR failed to initialize."));
+        }
+      };
+      scriptTag.onerror = () => {
+        tesseractLoadPromise = null;
+        scriptTag.remove();
+        reject(new Error("Could not load in-browser OCR engine."));
+      };
+      document.head.appendChild(scriptTag);
+    });
+    return tesseractLoadPromise;
+  }
+
+  readTimerButton.addEventListener("click", async () => {
+    if (!loadedScreenshotImage) {
+      return;
+    }
+    readTimerButton.disabled = true;
+    syncProgressNote.hidden = false;
+    syncProgressNote.textContent = "Loading local timer reader...";
+
+    try {
+      const sourceX = cropBoxNormalized ? Math.round(cropBoxNormalized.x * loadedScreenshotImage.width) : 0;
+      const sourceY = cropBoxNormalized ? Math.round(cropBoxNormalized.y * loadedScreenshotImage.height) : 0;
+      const sourceW = cropBoxNormalized
+        ? Math.max(10, Math.round(cropBoxNormalized.w * loadedScreenshotImage.width))
+        : loadedScreenshotImage.width;
+      const sourceH = cropBoxNormalized
+        ? Math.max(10, Math.round(cropBoxNormalized.h * loadedScreenshotImage.height))
+        : loadedScreenshotImage.height;
+
+      const upscale = sourceW < 700 ? 2 : 1;
+      const ocrCanvas = document.createElement("canvas");
+      ocrCanvas.width = sourceW * upscale;
+      ocrCanvas.height = sourceH * upscale;
+      const ocrContext = ocrCanvas.getContext("2d");
+      ocrContext.filter = "grayscale(100%) contrast(175%)";
+      ocrContext.drawImage(
+        loadedScreenshotImage,
+        sourceX,
+        sourceY,
+        sourceW,
+        sourceH,
+        0,
+        0,
+        ocrCanvas.width,
+        ocrCanvas.height
+      );
+
+      const targetTableNumber = Number.parseInt(syncTargetTableSelect.value, 10) || 1;
+      const targetTable = findTableByNumber(targetTableNumber) || roomState.tables[0];
+      const { cycleSeconds } = getTableCycleAndProfit(targetTable);
+
+      const TesseractLib = await ensureTesseractReady();
+      const result = await TesseractLib.recognize(ocrCanvas, "eng", {
+        logger: (info) => {
+          if (info.status === "recognizing text") {
+            syncProgressNote.textContent = `Reading timer locally... ${Math.round((info.progress || 0) * 100)}%`;
+          }
+        },
+      });
+
+      const ocrText = result && result.data ? result.data.text : "";
+      const parsedTime = extractRemainingTimeFromOcrText(ocrText, cycleSeconds);
+
+      syncProgressNote.hidden = true;
+      syncApplyForm.hidden = false;
+
+      if (parsedTime.remainingSeconds) {
+        detectedTimeInput.value = formatClockCountdown(parsedTime.remainingSeconds);
+        showStatusBanner(
+          `Detected ${parsedTime.matchedLabel} as ${formatClockCountdown(parsedTime.remainingSeconds)} remaining. Click Sync table to apply.`
+        );
+      } else {
+        detectedTimeInput.value = "";
+        showStatusBanner(
+          "Could not spot a timer number. Try cropping tighter around the clock or type it below.",
+          "warning"
+        );
+      }
+    } catch (ocrError) {
+      syncProgressNote.hidden = true;
+      showStatusBanner(
+        `Timer scan failed (${ocrError.message}). You can still use Sync directly on any table.`,
+        "error"
+      );
+    } finally {
+      readTimerButton.disabled = false;
+    }
+  });
+
+  syncApplyForm.addEventListener("submit", (submitEvent) => {
+    submitEvent.preventDefault();
+    const targetTableNumber = Number.parseInt(syncTargetTableSelect.value, 10);
+    const targetTable = findTableByNumber(targetTableNumber);
+    if (!targetTable) {
+      return;
+    }
+
+    const parsedSeconds = parseMinutesOrClockInput(detectedTimeInput.value);
+    if (!parsedSeconds) {
+      showStatusBanner("Enter a positive remaining time like 24:30 or 18.", "error");
+      return;
+    }
+
+    startTableTimer(targetTable, parsedSeconds);
+    saveRoomStateToStorage();
+    renderEntirePage();
+    syncApplyForm.hidden = true;
+    showStatusBanner(`Synced Table ${targetTable.tableNumber} to ${formatClockCountdown(parsedSeconds)} remaining.`);
+  });
+
   renderEntirePage();
   window.setInterval(updateLiveCountdownsAndMetrics, 1000);
 }
@@ -994,8 +1788,10 @@ if (typeof module !== "undefined" && module.exports) {
     calculateGrowCycleSeconds,
     calculateTableProfitEstimates,
     parseMinutesOrClockInput,
+    extractRemainingTimeFromOcrText,
     isValidDiscordWebhookUrl,
     formatDurationShort,
     formatClockCountdown,
+    sanitizeLoadedRoomState,
   };
 }
