@@ -634,7 +634,8 @@ if (typeof document !== "undefined") {
   let isConnectedToRailway = false;
   let isAuthenticatedWithRailway = false;
   let availableRailwayFarms = [];
-  let availableDiscordTargets = { channels: [], roles: [] };
+  let availableDiscordTargets = { channels: [], roles: [], members: [], membersIntentEnabled: false };
+  let currentRailwayFarmMeta = { channelId: null, ownerUserId: null, pingRoleId: null, farmMode: null };
   let isSyncRequestInFlight = false;
   let openSyncTableNumber = null;
   let openCustomTableNumber = null;
@@ -689,10 +690,22 @@ if (typeof document !== "undefined") {
   const railwayFeedbackNote = document.getElementById("railwayFeedbackNote");
   const railwayFarmPickerRow = document.getElementById("railwayFarmPickerRow");
   const railwayFarmSelect = document.getElementById("railwayFarmSelect");
+  const toggleAssignDiscordFarmButton = document.getElementById("toggleAssignDiscordFarmButton");
   const toggleCreateDiscordFarmButton = document.getElementById("toggleCreateDiscordFarmButton");
+  const railwayAssignForm = document.getElementById("railwayAssignForm");
+  const assignDiscordChannelSelect = document.getElementById("assignDiscordChannelSelect");
+  const assignDiscordMemberSelect = document.getElementById("assignDiscordMemberSelect");
+  const assignDiscordManualUserIdRow = document.getElementById("assignDiscordManualUserIdRow");
+  const assignDiscordManualUserIdInput = document.getElementById("assignDiscordManualUserIdInput");
+  const assignDiscordRoleSelect = document.getElementById("assignDiscordRoleSelect");
+  const saveAssignDiscordFarmButton = document.getElementById("saveAssignDiscordFarmButton");
+  const cancelAssignDiscordFarmButton = document.getElementById("cancelAssignDiscordFarmButton");
   const railwayCreateFarmForm = document.getElementById("railwayCreateFarmForm");
   const newDiscordFarmNameInput = document.getElementById("newDiscordFarmNameInput");
   const newDiscordChannelSelect = document.getElementById("newDiscordChannelSelect");
+  const newDiscordMemberSelect = document.getElementById("newDiscordMemberSelect");
+  const newDiscordManualUserIdRow = document.getElementById("newDiscordManualUserIdRow");
+  const newDiscordManualUserIdInput = document.getElementById("newDiscordManualUserIdInput");
   const newDiscordRoleSelect = document.getElementById("newDiscordRoleSelect");
   const copyWebsiteTablesCheckbox = document.getElementById("copyWebsiteTablesCheckbox");
   const createDiscordFarmSubmitButton = document.getElementById("createDiscordFarmSubmitButton");
@@ -772,6 +785,7 @@ if (typeof document !== "undefined") {
       railwayDisconnectButton.hidden = true;
       railwayFarmPickerRow.hidden = true;
       railwayCreateFarmForm.hidden = true;
+      railwayAssignForm.hidden = true;
     }
 
     railwayFarmSelect.innerHTML = "";
@@ -786,54 +800,155 @@ if (typeof document !== "undefined") {
     }
   }
 
-  function populateDiscordChannelAndRoleSelects() {
+  function refreshMemberAndRoleSelectsForChannel(
+    channelSelectElement,
+    memberSelectElement,
+    roleSelectElement,
+    manualUserRowElement,
+    manualUserInputElement,
+    presetValues = null
+  ) {
+    const selectedOption = channelSelectElement.options[channelSelectElement.selectedIndex];
+    const selectedGuildId = selectedOption ? selectedOption.dataset.guildId : null;
+    const membersIntentEnabled = Boolean(availableDiscordTargets.membersIntentEnabled);
+
+    const guildMembers = (availableDiscordTargets.members || []).filter(
+      (memberItem) => !selectedGuildId || String(memberItem.guildId) === String(selectedGuildId)
+    );
+    const guildRoles = (availableDiscordTargets.roles || []).filter(
+      (roleItem) => !selectedGuildId || String(roleItem.guildId) === String(selectedGuildId)
+    );
+
+    memberSelectElement.innerHTML = "";
+    const noPersonOption = document.createElement("option");
+    noPersonOption.value = "";
+    noPersonOption.textContent = membersIntentEnabled
+      ? "No specific person"
+      : "No specific person (enable Server Members Intent for list)";
+    memberSelectElement.appendChild(noPersonOption);
+
+    guildMembers.forEach((memberItem) => {
+      const optionEl = document.createElement("option");
+      optionEl.value = String(memberItem.userId);
+      const handleSuffix =
+        memberItem.username && memberItem.username.toLowerCase() !== memberItem.displayName.toLowerCase()
+          ? ` (@${memberItem.username})`
+          : "";
+      optionEl.textContent = `${memberItem.displayName}${handleSuffix}`;
+      memberSelectElement.appendChild(optionEl);
+    });
+
+    manualUserRowElement.hidden = membersIntentEnabled && guildMembers.length > 0;
+
+    roleSelectElement.innerHTML = "";
+    const noneRoleOption = document.createElement("option");
+    noneRoleOption.value = "";
+    noneRoleOption.textContent = "None (person or channel alert)";
+    roleSelectElement.appendChild(noneRoleOption);
+
+    guildRoles.forEach((roleItem) => {
+      const optionEl = document.createElement("option");
+      optionEl.value = String(roleItem.roleId);
+      optionEl.textContent = `@${roleItem.roleName}`;
+      roleSelectElement.appendChild(optionEl);
+    });
+
+    if (presetValues) {
+      if (presetValues.ownerUserId) {
+        const hasMemberOption = Array.from(memberSelectElement.options).some(
+          (opt) => opt.value === String(presetValues.ownerUserId)
+        );
+        if (hasMemberOption) {
+          memberSelectElement.value = String(presetValues.ownerUserId);
+          manualUserInputElement.value = "";
+        } else {
+          memberSelectElement.value = "";
+          manualUserInputElement.value = String(presetValues.ownerUserId);
+        }
+      } else {
+        memberSelectElement.value = "";
+        manualUserInputElement.value = "";
+      }
+
+      if (presetValues.pingRoleId && !presetValues.ownerUserId) {
+        roleSelectElement.value = String(presetValues.pingRoleId);
+      } else {
+        roleSelectElement.value = "";
+      }
+    }
+  }
+
+  function populateDiscordTargetFormSelects(
+    channelSelectElement,
+    memberSelectElement,
+    roleSelectElement,
+    manualUserRowElement,
+    manualUserInputElement,
+    presetValues = null
+  ) {
     const channels = availableDiscordTargets.channels || [];
-    newDiscordChannelSelect.innerHTML = "";
+    channelSelectElement.innerHTML = "";
     if (channels.length === 0) {
       const emptyOpt = document.createElement("option");
       emptyOpt.value = "";
       emptyOpt.textContent = "No writable Discord channels found";
-      newDiscordChannelSelect.appendChild(emptyOpt);
+      channelSelectElement.appendChild(emptyOpt);
     } else {
       channels.forEach((channelItem) => {
         const optionEl = document.createElement("option");
         optionEl.value = String(channelItem.channelId);
         optionEl.dataset.guildId = String(channelItem.guildId);
         optionEl.textContent = `#${channelItem.channelName} (${channelItem.guildName})`;
-        newDiscordChannelSelect.appendChild(optionEl);
+        channelSelectElement.appendChild(optionEl);
       });
     }
-    refreshDiscordRoleSelectForSelectedChannel();
-  }
 
-  function refreshDiscordRoleSelectForSelectedChannel() {
-    const selectedOption = newDiscordChannelSelect.options[newDiscordChannelSelect.selectedIndex];
-    const selectedGuildId = selectedOption ? selectedOption.dataset.guildId : null;
-    const roles = (availableDiscordTargets.roles || []).filter(
-      (roleItem) => !selectedGuildId || String(roleItem.guildId) === String(selectedGuildId)
-    );
-
-    newDiscordRoleSelect.innerHTML = "";
-    const noneOption = document.createElement("option");
-    noneOption.value = "";
-    noneOption.textContent = "None (channel alert only)";
-    newDiscordRoleSelect.appendChild(noneOption);
-
-    roles.forEach((roleItem) => {
-      const optionEl = document.createElement("option");
-      optionEl.value = String(roleItem.roleId);
-      optionEl.textContent = `@${roleItem.roleName}`;
-      newDiscordRoleSelect.appendChild(optionEl);
-    });
-  }
-
-  async function loadDiscordTargetsForCreateForm() {
-    try {
-      availableDiscordTargets = await callRailwayApi("/api/discord-targets", "GET");
-    } catch {
-      availableDiscordTargets = { channels: [], roles: [] };
+    if (presetValues && presetValues.channelId) {
+      const hasChannel = Array.from(channelSelectElement.options).some(
+        (opt) => opt.value === String(presetValues.channelId)
+      );
+      if (hasChannel) {
+        channelSelectElement.value = String(presetValues.channelId);
+      }
     }
-    populateDiscordChannelAndRoleSelects();
+
+    refreshMemberAndRoleSelectsForChannel(
+      channelSelectElement,
+      memberSelectElement,
+      roleSelectElement,
+      manualUserRowElement,
+      manualUserInputElement,
+      presetValues
+    );
+  }
+
+  async function loadDiscordTargetsForForms() {
+    try {
+      const responsePayload = await callRailwayApi("/api/discord-targets", "GET");
+      availableDiscordTargets = {
+        channels: Array.isArray(responsePayload.channels) ? responsePayload.channels : [],
+        roles: Array.isArray(responsePayload.roles) ? responsePayload.roles : [],
+        members: Array.isArray(responsePayload.members) ? responsePayload.members : [],
+        membersIntentEnabled: Boolean(responsePayload.membersIntentEnabled),
+      };
+    } catch {
+      availableDiscordTargets = { channels: [], roles: [], members: [], membersIntentEnabled: false };
+    }
+    populateDiscordTargetFormSelects(
+      newDiscordChannelSelect,
+      newDiscordMemberSelect,
+      newDiscordRoleSelect,
+      newDiscordManualUserIdRow,
+      newDiscordManualUserIdInput
+    );
+    populateDiscordTargetFormSelects(
+      assignDiscordChannelSelect,
+      assignDiscordMemberSelect,
+      assignDiscordRoleSelect,
+      assignDiscordManualUserIdRow,
+      assignDiscordManualUserIdInput,
+      currentRailwayFarmMeta
+    );
   }
 
   function applyRailwayFarmPayload(payload) {
@@ -853,6 +968,13 @@ if (typeof document !== "undefined") {
           timerReadyAtMs: table.timerReadyAtMs !== null ? table.timerReadyAtMs + serverOffsetMs : null,
         }))
       : [createEmptyTableRecord(1)];
+
+    currentRailwayFarmMeta = {
+      channelId: payload.channelId ? String(payload.channelId) : null,
+      ownerUserId: payload.ownerUserId ? String(payload.ownerUserId) : null,
+      pingRoleId: payload.pingRoleId ? String(payload.pingRoleId) : null,
+      farmMode: payload.farmMode || null,
+    };
 
     roomState = {
       ...roomState,
@@ -940,7 +1062,7 @@ if (typeof document !== "undefined") {
       const listResponse = await callRailwayApi("/api/farms", "GET");
       availableRailwayFarms = Array.isArray(listResponse.farms) ? listResponse.farms : [];
       isAuthenticatedWithRailway = true;
-      await loadDiscordTargetsForCreateForm();
+      await loadDiscordTargetsForForms();
 
       if (availableRailwayFarms.length === 0) {
         isConnectedToRailway = false;
@@ -1232,8 +1354,8 @@ if (typeof document !== "undefined") {
       .join("");
   }
 
-  function startTableTimer(tableRecord, overrideRemainingSeconds = null) {
-    const nowMs = Date.now();
+  function startTableTimer(tableRecord, overrideRemainingSeconds = null, sharedTimestampMs = Date.now()) {
+    const nowMs = sharedTimestampMs;
     const { cycleSeconds } = getTableCycleAndProfit(tableRecord);
     const durationSeconds = overrideRemainingSeconds !== null ? overrideRemainingSeconds : cycleSeconds;
 
@@ -1244,8 +1366,8 @@ if (typeof document !== "undefined") {
     tableRecord.readyAlertSent = false;
   }
 
-  function harvestTableAndRestart(tableRecord) {
-    const nowMs = Date.now();
+  function harvestTableAndRestart(tableRecord, sharedTimestampMs = Date.now()) {
+    const nowMs = sharedTimestampMs;
     const { cycleSeconds, profit } = getTableCycleAndProfit(tableRecord);
 
     tableRecord.totalHarvestCount += 1;
@@ -1260,7 +1382,7 @@ if (typeof document !== "undefined") {
     });
     roomState.recentHarvests = roomState.recentHarvests.slice(0, 12);
 
-    startTableTimer(tableRecord, cycleSeconds);
+    startTableTimer(tableRecord, cycleSeconds, nowMs);
   }
 
   function stopTableTimer(tableRecord) {
@@ -1554,6 +1676,7 @@ if (typeof document !== "undefined") {
     let readyCount = 0;
     let combinedHourlyDollars = 0;
     let stateChangedByAlert = false;
+    const runningTables = [];
 
     roomState.tables.forEach((tableRecord) => {
       const { cycleSeconds, profit } = getTableCycleAndProfit(tableRecord);
@@ -1566,43 +1689,16 @@ if (typeof document !== "undefined") {
       const remainingSeconds = isRunning ? (tableRecord.timerReadyAtMs - nowMs) / 1000 : cycleSeconds;
       const isReady = isRunning && remainingSeconds <= 0;
 
+      if (isRunning) {
+        runningTables.push(tableRecord);
+      }
+
       if (isReady) {
         readyCount += 1;
-        if (!tableRecord.readyAlertSent) {
-          tableRecord.readyAlertSent = true;
-          tableRecord.fiveMinuteWarningSent = true;
-          stateChangedByAlert = true;
-          playAlertChime(true);
-          sendBrowserNotification(
-            `ROB RUN — Table ${tableRecord.tableNumber} ready`,
-            `Table ${tableRecord.tableNumber} finished growing and is ready to harvest.`
-          );
-          sendOptionalDiscordWebhook(
-            `🌿 **ROB RUN Grow Room — Table ${tableRecord.tableNumber}** is **READY TO HARVEST!**`
-          );
-          showStatusBanner(`Table ${tableRecord.tableNumber} is ready to harvest!`, "warning");
-        }
       } else if (isRunning) {
         if (soonestReadySeconds === null || remainingSeconds < soonestReadySeconds) {
           soonestReadySeconds = remainingSeconds;
           soonestTableNumber = tableRecord.tableNumber;
-        }
-        if (
-          roomState.warningFiveMinutesEnabled &&
-          !tableRecord.fiveMinuteWarningSent &&
-          remainingSeconds <= FIVE_MINUTE_WARNING_SECONDS
-        ) {
-          tableRecord.fiveMinuteWarningSent = true;
-          stateChangedByAlert = true;
-          playAlertChime(false);
-          sendBrowserNotification(
-            `ROB RUN — Table ${tableRecord.tableNumber} ready in 5 minutes`,
-            "Finish your heist and head back to base."
-          );
-          sendOptionalDiscordWebhook(
-            `⏳ **ROB RUN Grow Room — Table ${tableRecord.tableNumber}** is ready in under 5 minutes!`
-          );
-          showStatusBanner(`Heads-up: Table ${tableRecord.tableNumber} finishes in under 5 minutes.`, "warning");
         }
       }
 
@@ -1660,11 +1756,62 @@ if (typeof document !== "undefined") {
       cardElement.classList.toggle("is-growing", isRunning && !isReady);
     });
 
+    if (runningTables.length > 0) {
+      const latestReadyAtMs = Math.max(...runningTables.map((table) => table.timerReadyAtMs));
+      const secondsUntilLastReady = (latestReadyAtMs - nowMs) / 1000;
+      const runningTableCount = runningTables.length;
+      const roomScopeLabel =
+        runningTableCount === 1
+          ? `Table ${runningTables[0].tableNumber}`
+          : `All ${runningTableCount} tables`;
+
+      const hasUnnotifiedReady = runningTables.some((table) => !table.readyAlertSent);
+      const hasUnnotifiedWarning = runningTables.some(
+        (table) => !table.fiveMinuteWarningSent && !table.readyAlertSent
+      );
+
+      if (hasUnnotifiedReady && secondsUntilLastReady <= 0) {
+        runningTables.forEach((table) => {
+          table.readyAlertSent = true;
+          table.fiveMinuteWarningSent = true;
+        });
+        stateChangedByAlert = true;
+        playAlertChime(true);
+        sendBrowserNotification(
+          `ROB RUN — ${roomScopeLabel} ready`,
+          `${roomScopeLabel} finished growing. Click Harvest all to sync every table for the next cycle.`
+        );
+        sendOptionalDiscordWebhook(
+          `🌿 **ROB RUN Grow Room** — ${roomScopeLabel} ${runningTableCount === 1 ? "is" : "are"} **READY TO HARVEST!**`
+        );
+        showStatusBanner(`${roomScopeLabel} ready to harvest! Click Harvest all to keep tables synced.`, "warning");
+      } else if (
+        roomState.warningFiveMinutesEnabled &&
+        hasUnnotifiedWarning &&
+        secondsUntilLastReady > 0 &&
+        secondsUntilLastReady <= FIVE_MINUTE_WARNING_SECONDS
+      ) {
+        runningTables.forEach((table) => {
+          table.fiveMinuteWarningSent = true;
+        });
+        stateChangedByAlert = true;
+        playAlertChime(false);
+        sendBrowserNotification(
+          `ROB RUN — ${roomScopeLabel} ready in 5 minutes`,
+          "Finish your heist and head back to base."
+        );
+        sendOptionalDiscordWebhook(
+          `⏳ **ROB RUN Grow Room** — ${roomScopeLabel} ready in under 5 minutes!`
+        );
+        showStatusBanner(`Heads-up: ${roomScopeLabel} finish in under 5 minutes.`, "warning");
+      }
+    }
+
     if (readyCount > 0) {
       nextHarvestReadoutElement.textContent = `${readyCount} bench${readyCount > 1 ? "es" : ""} ready now`;
       nextHarvestReadoutElement.classList.add("is-ready");
       nextHarvestReadoutElement.classList.remove("is-growing");
-      harvestReadyButton.textContent = `Harvest ready (${readyCount})`;
+      harvestReadyButton.textContent = `Harvest all (${readyCount} ready)`;
       harvestReadyButton.classList.add("is-ready-action");
       document.title = `READY (${readyCount}) — ROB RUN`;
     } else if (soonestReadySeconds !== null) {
@@ -1963,22 +2110,14 @@ if (typeof document !== "undefined") {
 
   harvestReadyButton.addEventListener("click", () => {
     if (isConnectedToRailway) {
-      executeRailwayFarmAction({ action: "harvest_all" }, "Harvested and restarted ready/active tables on Railway.");
+      executeRailwayFarmAction({ action: "harvest_all" }, "Harvested and synced all tables on Railway.");
       return;
     }
     const nowMs = Date.now();
-    const readyTables = roomState.tables.filter(
-      (table) => table.isTimerRunning && table.timerReadyAtMs && table.timerReadyAtMs <= nowMs
-    );
-    const targetTables = readyTables.length > 0 ? readyTables : roomState.tables;
-    targetTables.forEach((table) => harvestTableAndRestart(table));
+    roomState.tables.forEach((table) => harvestTableAndRestart(table, nowMs));
     saveRoomStateToStorage();
     renderEntirePage();
-    showStatusBanner(
-      readyTables.length > 0
-        ? `Harvested and restarted ${readyTables.length} ready table(s).`
-        : `Harvested and restarted all ${targetTables.length} table(s).`
-    );
+    showStatusBanner(`Harvested and synced all ${roomState.tables.length} table(s).`);
   });
 
   startAllButton.addEventListener("click", () => {
@@ -2147,7 +2286,8 @@ if (typeof document !== "undefined") {
     isConnectedToRailway = false;
     isAuthenticatedWithRailway = false;
     availableRailwayFarms = [];
-    availableDiscordTargets = { channels: [], roles: [] };
+    availableDiscordTargets = { channels: [], roles: [], members: [], membersIntentEnabled: false };
+    currentRailwayFarmMeta = { channelId: null, ownerUserId: null, pingRoleId: null, farmMode: null };
     railwayConfig.farmId = null;
     railwayConfig.passcode = "";
     saveRailwayConfigToStorage();
@@ -2169,11 +2309,85 @@ if (typeof document !== "undefined") {
     showStatusBanner("Switched synced Discord farm.");
   });
 
+  toggleAssignDiscordFarmButton.addEventListener("click", async () => {
+    const willShow = railwayAssignForm.hidden;
+    railwayAssignForm.hidden = !willShow;
+    if (willShow) {
+      railwayCreateFarmForm.hidden = true;
+      await loadDiscordTargetsForForms();
+    }
+  });
+
+  cancelAssignDiscordFarmButton.addEventListener("click", () => {
+    railwayAssignForm.hidden = true;
+  });
+
+  assignDiscordChannelSelect.addEventListener("change", () => {
+    refreshMemberAndRoleSelectsForChannel(
+      assignDiscordChannelSelect,
+      assignDiscordMemberSelect,
+      assignDiscordRoleSelect,
+      assignDiscordManualUserIdRow,
+      assignDiscordManualUserIdInput
+    );
+  });
+
+  assignDiscordMemberSelect.addEventListener("change", () => {
+    if (assignDiscordMemberSelect.value) {
+      assignDiscordRoleSelect.value = "";
+      assignDiscordManualUserIdInput.value = "";
+    }
+  });
+
+  assignDiscordManualUserIdInput.addEventListener("input", () => {
+    if (assignDiscordManualUserIdInput.value.trim()) {
+      assignDiscordRoleSelect.value = "";
+      assignDiscordMemberSelect.value = "";
+    }
+  });
+
+  assignDiscordRoleSelect.addEventListener("change", () => {
+    if (assignDiscordRoleSelect.value) {
+      assignDiscordMemberSelect.value = "";
+      assignDiscordManualUserIdInput.value = "";
+    }
+  });
+
+  railwayAssignForm.addEventListener("submit", async (submitEvent) => {
+    submitEvent.preventDefault();
+    const channelId = assignDiscordChannelSelect.value;
+    const assignedUserId = assignDiscordMemberSelect.value || assignDiscordManualUserIdInput.value.trim() || null;
+    const pingRoleId = assignedUserId ? null : assignDiscordRoleSelect.value || null;
+
+    if (!channelId) {
+      showRailwayFeedback("Select a Discord text channel for alerts.", "error");
+      return;
+    }
+
+    saveAssignDiscordFarmButton.disabled = true;
+    try {
+      await executeRailwayFarmAction(
+        {
+          action: "set_notification_target",
+          channelId,
+          assignedUserId,
+          pingRoleId,
+        },
+        "Saved Discord person & channel assignment."
+      );
+      railwayAssignForm.hidden = true;
+      showRailwayFeedback("Saved Discord person & channel assignment.", "success");
+    } finally {
+      saveAssignDiscordFarmButton.disabled = false;
+    }
+  });
+
   toggleCreateDiscordFarmButton.addEventListener("click", async () => {
     const willShow = railwayCreateFarmForm.hidden;
     railwayCreateFarmForm.hidden = !willShow;
     if (willShow) {
-      await loadDiscordTargetsForCreateForm();
+      railwayAssignForm.hidden = true;
+      await loadDiscordTargetsForForms();
       newDiscordFarmNameInput.focus();
     }
   });
@@ -2183,17 +2397,45 @@ if (typeof document !== "undefined") {
   });
 
   newDiscordChannelSelect.addEventListener("change", () => {
-    refreshDiscordRoleSelectForSelectedChannel();
+    refreshMemberAndRoleSelectsForChannel(
+      newDiscordChannelSelect,
+      newDiscordMemberSelect,
+      newDiscordRoleSelect,
+      newDiscordManualUserIdRow,
+      newDiscordManualUserIdInput
+    );
+  });
+
+  newDiscordMemberSelect.addEventListener("change", () => {
+    if (newDiscordMemberSelect.value) {
+      newDiscordRoleSelect.value = "";
+      newDiscordManualUserIdInput.value = "";
+    }
+  });
+
+  newDiscordManualUserIdInput.addEventListener("input", () => {
+    if (newDiscordManualUserIdInput.value.trim()) {
+      newDiscordRoleSelect.value = "";
+      newDiscordMemberSelect.value = "";
+    }
+  });
+
+  newDiscordRoleSelect.addEventListener("change", () => {
+    if (newDiscordRoleSelect.value) {
+      newDiscordMemberSelect.value = "";
+      newDiscordManualUserIdInput.value = "";
+    }
   });
 
   railwayCreateFarmForm.addEventListener("submit", async (submitEvent) => {
     submitEvent.preventDefault();
     const farmName = newDiscordFarmNameInput.value.trim();
     const channelId = newDiscordChannelSelect.value;
-    const pingRoleId = newDiscordRoleSelect.value || null;
+    const assignedUserId = newDiscordMemberSelect.value || newDiscordManualUserIdInput.value.trim() || null;
+    const pingRoleId = assignedUserId ? null : newDiscordRoleSelect.value || null;
 
     if (!farmName) {
-      showRailwayFeedback("Enter a short farm name (e.g. Crew Base).", "error");
+      showRailwayFeedback("Enter a short farm name (e.g. Alex Farm).", "error");
       return;
     }
     if (!channelId) {
@@ -2207,6 +2449,7 @@ if (typeof document !== "undefined") {
       const createPayload = {
         farmName,
         channelId,
+        assignedUserId,
         pingRoleId,
         formulaMode: roomState.formulaMode,
         warningFiveMinutesEnabled: roomState.warningFiveMinutesEnabled,
@@ -2220,6 +2463,7 @@ if (typeof document !== "undefined") {
       isConnectedToRailway = true;
       railwayCreateFarmForm.hidden = true;
       newDiscordFarmNameInput.value = "";
+      newDiscordManualUserIdInput.value = "";
       saveRailwayConfigToStorage();
       updateRailwayConnectionUi();
       applyRailwayFarmPayload(createdFarmState);

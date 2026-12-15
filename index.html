@@ -172,10 +172,53 @@
               Synced Discord farm
               <select id="railwayFarmSelect"></select>
             </label>
-            <button type="button" class="button-secondary button-compact" id="toggleCreateDiscordFarmButton">
-              + New farm in Discord
-            </button>
+            <div class="settings-action-row">
+              <button type="button" class="button-secondary button-compact" id="toggleAssignDiscordFarmButton">
+                Assign person / channel
+              </button>
+              <button type="button" class="button-secondary button-compact" id="toggleCreateDiscordFarmButton">
+                + New farm in Discord
+              </button>
+            </div>
           </div>
+
+          <form class="railway-create-farm-form" id="railwayAssignForm" hidden>
+            <h3>Assign person &amp; alert channel</h3>
+            <label for="assignDiscordChannelSelect">
+              Discord text channel for alerts
+              <select id="assignDiscordChannelSelect" required></select>
+            </label>
+            <label for="assignDiscordMemberSelect">
+              Assigned person to ping (@member)
+              <select id="assignDiscordMemberSelect">
+                <option value="">No specific person</option>
+              </select>
+            </label>
+            <label for="assignDiscordManualUserIdInput" id="assignDiscordManualUserIdRow" hidden>
+              Or paste Discord User ID (enable Server Members Intent in Discord Portal for dropdown)
+              <input
+                type="text"
+                inputmode="numeric"
+                id="assignDiscordManualUserIdInput"
+                placeholder="e.g. 123456789012345678"
+                autocomplete="off"
+              />
+            </label>
+            <label for="assignDiscordRoleSelect">
+              Or ping a @role instead (Crew mode)
+              <select id="assignDiscordRoleSelect">
+                <option value="">None</option>
+              </select>
+            </label>
+            <div class="settings-action-row">
+              <button type="submit" class="button-primary button-compact" id="saveAssignDiscordFarmButton">
+                Save assignment
+              </button>
+              <button type="button" class="button-ghost button-compact" id="cancelAssignDiscordFarmButton">
+                Cancel
+              </button>
+            </div>
+          </form>
 
           <form class="railway-create-farm-form" id="railwayCreateFarmForm" hidden>
             <h3>Create farm in Discord</h3>
@@ -184,7 +227,7 @@
               <input
                 type="text"
                 id="newDiscordFarmNameInput"
-                placeholder="e.g. Crew Base"
+                placeholder="e.g. Alex Farm"
                 maxlength="40"
                 required
               />
@@ -193,8 +236,24 @@
               Discord channel for alerts &amp; dashboard
               <select id="newDiscordChannelSelect" required></select>
             </label>
+            <label for="newDiscordMemberSelect">
+              Assigned person to ping (@member)
+              <select id="newDiscordMemberSelect">
+                <option value="">No specific person</option>
+              </select>
+            </label>
+            <label for="newDiscordManualUserIdInput" id="newDiscordManualUserIdRow" hidden>
+              Or paste Discord User ID (enable Server Members Intent in Discord Portal for dropdown)
+              <input
+                type="text"
+                inputmode="numeric"
+                id="newDiscordManualUserIdInput"
+                placeholder="e.g. 123456789012345678"
+                autocomplete="off"
+              />
+            </label>
             <label for="newDiscordRoleSelect">
-              Optional @role to ping
+              Or ping a @role instead (Crew mode)
               <select id="newDiscordRoleSelect">
                 <option value="">None (channel alert only)</option>
               </select>
