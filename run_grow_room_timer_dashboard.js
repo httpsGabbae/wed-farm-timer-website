@@ -265,7 +265,7 @@
         const rectW = activeCropBox.w * canvasWidth;
         const rectH = activeCropBox.h * canvasHeight;
 
-        context.fillStyle = "rgba(16, 20, 18, 0.58)";
+        context.fillStyle = "rgba(1, 4, 9, 0.62)";
         context.fillRect(0, 0, canvasWidth, canvasHeight);
         context.drawImage(
           imageElement,
@@ -278,13 +278,13 @@
           rectW,
           rectH
         );
-        context.strokeStyle = "#F2C66D";
+        context.strokeStyle = "#FFFFFF";
         context.lineWidth = 2;
         context.strokeRect(rectX, rectY, rectW, rectH);
       }
 
       if (!uiState.isDraggingCropBox && snapshot.screenshot.detectedBars.length > 0) {
-        context.strokeStyle = "#B7F36B";
+        context.strokeStyle = "#58A6FF";
         context.lineWidth = 2;
         snapshot.screenshot.detectedBars.forEach((bar) => {
           context.strokeRect(

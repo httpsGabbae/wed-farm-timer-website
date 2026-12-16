@@ -1121,11 +1121,11 @@
         const centerX = xPos + barWidth / 2;
         return `
           <g>
-            <rect x="${xPos}" y="${yPos}" width="${barWidth}" height="${barHeight}" rx="3" fill="#B7F36B" opacity="0.9">
+            <rect x="${xPos}" y="${yPos}" width="${barWidth}" height="${barHeight}" rx="3" fill="#F0F6FC" opacity="0.92">
               <title>Table ${entry.tableNumber}: ${escapeHtml(formatDollars(value))} at ${escapeHtml(formatClockTimeOfDay(entry.harvestedAtMs))}</title>
             </rect>
-            <text x="${centerX}" y="${chartHeight - 10}" text-anchor="middle" fill="#929C93" font-size="11">T${entry.tableNumber}</text>
-            <text x="${centerX}" y="${Math.max(12, yPos - 5)}" text-anchor="middle" fill="#F0F3ED" font-size="10">${escapeHtml(formatDollars(value))}</text>
+            <text x="${centerX}" y="${chartHeight - 10}" text-anchor="middle" fill="#8B949E" font-size="11">T${entry.tableNumber}</text>
+            <text x="${centerX}" y="${Math.max(12, yPos - 5)}" text-anchor="middle" fill="#F0F6FC" font-size="10">${escapeHtml(formatDollars(value))}</text>
           </g>
         `;
       })
@@ -1134,7 +1134,7 @@
     return `
       <div class="rr-svg-chart-wrap">
         <svg viewBox="0 0 ${chartWidth} ${chartHeight}" width="100%" height="160" role="img" aria-label="Logged recent harvest payouts bar chart">
-          <line x1="0" y1="${paddingTop + usableHeight}" x2="${chartWidth}" y2="${paddingTop + usableHeight}" stroke="#303A32" stroke-width="1" />
+          <line x1="0" y1="${paddingTop + usableHeight}" x2="${chartWidth}" y2="${paddingTop + usableHeight}" stroke="#30363D" stroke-width="1" />
           ${barsSvg}
         </svg>
       </div>
