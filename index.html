@@ -7,320 +7,113 @@
   <link
     rel="icon"
     type="image/svg+xml"
-    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23131F1A'/%3E%3Cpath d='M9 21c0-6.5 5.2-11 13.5-11-.3 8.2-4.6 13-11 13H9v-2Z' fill='%234BD68E'/%3E%3Cpath d='M9 23l8.5-8.5' stroke='%23131F1A' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23101412' stroke='%23303A32' stroke-width='2'/%3E%3Cpath d='M9 21c0-6.5 5.2-11 13.5-11-.3 8.2-4.6 13-11 13H9v-2Z' fill='%23B7F36B'/%3E%3Cpath d='M9 23l8.5-8.5' stroke='%23101412' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"
   />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
+  <link rel="stylesheet" href="grow_room_design_tokens_and_primitives.css" />
   <link rel="stylesheet" href="grow_room_dashboard_styles.css" />
 </head>
 <body>
-  <header class="room-topbar">
-    <div class="topbar-inner">
-      <div class="room-identity">
-        <h1>ROB RUN Grow Room</h1>
-        <p class="room-subtitle">
-          Standalone grow bench timer with boosters, payout estimates, and browser or Discord alerts.
-        </p>
+  <div class="rr-app-shell">
+    <aside class="rr-sidebar" id="appSidebar" aria-label="Primary navigation">
+      <div class="rr-sidebar-brand">
+        <div class="rr-sidebar-brand-group">
+          <span class="rr-sidebar-logo" aria-hidden="true">RR</span>
+          <div class="rr-sidebar-identity">
+            <span class="rr-sidebar-title">ROB RUN</span>
+            <span class="rr-sidebar-subtitle">Grow Room Control</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="rr-icon-btn rr-icon-btn--sm rr-icon-btn--ghost rr-desktop-collapse-btn"
+          id="sidebarCollapseButton"
+          aria-label="Collapse sidebar"
+          aria-expanded="true"
+        ></button>
+        <button
+          type="button"
+          class="rr-icon-btn rr-icon-btn--sm rr-icon-btn--ghost rr-mobile-menu-btn"
+          id="mobileSidebarCloseButton"
+          aria-label="Close navigation menu"
+        ></button>
       </div>
 
-      <div class="room-live-metrics" aria-live="polite">
-        <div class="metric-block metric-hero">
-          <span class="metric-label">Next harvest</span>
-          <strong class="metric-value tabular-number" id="nextHarvestReadout">No active timers</strong>
-        </div>
-        <div class="metric-block">
-          <span class="metric-label">Combined hourly estimate</span>
-          <strong class="metric-value tabular-number" id="combinedHourlyReadout">$0/hr</strong>
-        </div>
-        <div class="metric-block">
-          <span class="metric-label">Season earnings logged</span>
-          <strong class="metric-value tabular-number" id="seasonEarningsReadout">$0</strong>
-        </div>
-      </div>
+      <nav class="rr-sidebar-nav" id="sidebarNav" aria-label="Dashboard sections"></nav>
 
-      <div class="room-actions">
-        <button type="button" class="topbar-button" id="harvestReadyButton">Harvest all</button>
-        <button type="button" class="topbar-button" id="startAllButton">Start all</button>
-        <button type="button" class="topbar-button" id="stopAllButton">Stop all</button>
-        <button type="button" class="topbar-button" id="addTableButton">Add table</button>
+      <div class="rr-sidebar-footer">
+        <div class="rr-sidebar-status-box" id="sidebarStatusBox">
+          <span class="rr-sidebar-status-label">
+            <span class="rr-status-dot is-offline" id="sidebarStatusDot" aria-hidden="true"></span>
+            <span class="rr-sidebar-status-text" id="sidebarStatusText">Local only</span>
+          </span>
+        </div>
       </div>
+    </aside>
+
+    <div class="rr-sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
+    <div class="rr-main-column">
+      <header class="rr-topbar">
+        <div class="rr-topbar-left">
+          <button
+            type="button"
+            class="rr-icon-btn rr-icon-btn--sm rr-mobile-menu-btn"
+            id="mobileMenuButton"
+            aria-label="Open navigation menu"
+            aria-controls="appSidebar"
+            aria-expanded="false"
+          ></button>
+          <span class="rr-topbar-view-name" id="topbarViewName">Overview</span>
+          <span class="rr-topbar-divider" aria-hidden="true"></span>
+          <div class="rr-topbar-live-pill" id="topbarLivePill" aria-live="polite">
+            <span>Next harvest:</span>
+            <span class="rr-topbar-live-value" id="topbarLiveValue">No active timers</span>
+          </div>
+        </div>
+
+        <div class="rr-topbar-right">
+          <button
+            type="button"
+            class="rr-connection-pill"
+            id="topbarConnectionPill"
+            data-action="navigate-view"
+            data-view="integrations"
+            aria-label="Discord bot sync status. Click to open Discord Integrations"
+          >
+            <span class="rr-status-dot is-offline" id="topbarConnectionDot" aria-hidden="true"></span>
+            <span id="topbarConnectionLabel">Local only</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="rr-view-container" id="viewContainer" tabindex="-1"></main>
+
+      <footer class="rr-site-footer">
+        <span>Unofficial fan-made companion for ROB RUN · 100% browser-side local processing</span>
+        <span>Data stored locally in browser storage (or synced via your optional Railway bot)</span>
+      </footer>
     </div>
-  </header>
-
-  <div class="app-shell">
-    <div class="status-banner" id="statusBanner" role="status" aria-live="polite" hidden></div>
-
-    <main class="workspace-grid">
-      <section class="tables-column" aria-label="Grow tables">
-        <div class="section-heading">
-          <h2 id="tablesHeading">Grow benches (1 of 6)</h2>
-          <div class="formula-switch-group">
-            <button type="button" class="chip-button" id="formulaToggleButton">Formula: Time reduction</button>
-            <button type="button" class="chip-button" id="warningToggleButton" aria-pressed="true">5-min warning: On</button>
-            <button type="button" class="chip-button" id="soundToggleButton" aria-pressed="true">Sound chime: On</button>
-          </div>
-        </div>
-
-        <div class="tables-rack" id="tablesRack"></div>
-      </section>
-
-      <aside class="tools-column" aria-label="Screenshot timer sync, notifications, and harvest history">
-        <section class="rail-section quick-sync-panel">
-          <div class="panel-header">
-            <div>
-              <h2>Sync timer from screenshot</h2>
-              <p class="panel-note">
-                Measures the white grow progress bars locally in your browser. Nothing is uploaded.
-              </p>
-            </div>
-            <label class="inline-select-label" for="syncTargetTableSelect">
-              Table
-              <select id="syncTargetTableSelect"></select>
-            </label>
-          </div>
-
-          <div class="sync-source-row">
-            <button type="button" class="button-secondary button-compact" id="pasteScreenshotButton">Paste (Ctrl+V)</button>
-            <label class="button-secondary button-compact file-picker-button" for="screenshotFileInput">
-              Upload or photo
-              <input type="file" id="screenshotFileInput" class="sr-only" accept="image/*" capture="environment" />
-            </label>
-          </div>
-
-          <div class="sync-drop-stage" id="syncDropStage">
-            <p class="sync-placeholder-text" id="syncPlaceholderText">
-              Press Ctrl+V after screenshotting your Grow Table, drop an image here, or choose a photo. Drag to crop a single bush bar if your plants are staggered.
-            </p>
-            <canvas id="syncPreviewCanvas" hidden></canvas>
-          </div>
-
-          <div class="sync-action-row" id="syncActionRow" hidden>
-            <button type="button" class="button-primary button-compact" id="readTimerButton">Read progress bar</button>
-            <button type="button" class="button-ghost button-compact" id="resetCropButton">Reset crop</button>
-            <button type="button" class="button-ghost button-compact" id="clearScreenshotButton">Clear</button>
-          </div>
-
-          <p class="sync-progress-note" id="syncProgressNote" hidden></p>
-
-          <form class="sync-apply-row" id="syncApplyForm" hidden>
-            <input
-              type="text"
-              id="detectedTimeInput"
-              placeholder="Detected time (e.g. 24:30)"
-              aria-label="Detected remaining time"
-            />
-            <button type="submit" class="button-primary button-compact" id="applyDetectedTimeButton">Sync table</button>
-          </form>
-        </section>
-
-        <section class="rail-section railway-sync-panel">
-          <div class="panel-header">
-            <div>
-              <h2>24/7 Discord bot sync</h2>
-              <p class="panel-note">
-                Connect to your Railway bot so Discord keeps pinging even when your PC is off.
-              </p>
-            </div>
-            <span class="table-status-pill" id="railwayStatusPill">Local only</span>
-          </div>
-
-          <form class="railway-connect-form" id="railwayConnectForm" novalidate>
-            <label for="railwayUrlInput">
-              Railway public URL (use .up.railway.app, not .railway.internal)
-              <input
-                type="text"
-                inputmode="url"
-                id="railwayUrlInput"
-                placeholder="https://your-bot.up.railway.app"
-                autocomplete="off"
-              />
-            </label>
-            <div class="railway-credentials-grid">
-              <label for="railwayPasscodeInput">
-                Squad passcode
-                <input
-                  type="password"
-                  id="railwayPasscodeInput"
-                  placeholder="WEB_SYNC_PASSCODE"
-                  autocomplete="off"
-                />
-              </label>
-              <label for="railwayActorNameInput">
-                Your name (for logs)
-                <input
-                  type="text"
-                  id="railwayActorNameInput"
-                  placeholder="Web Dashboard"
-                  maxlength="32"
-                />
-              </label>
-            </div>
-            <div class="settings-action-row">
-              <button type="submit" class="button-primary button-compact" id="railwayConnectButton">Connect</button>
-              <button type="button" class="button-secondary button-compact" id="railwaySyncNowButton" hidden>Refresh</button>
-              <button type="button" class="button-ghost button-compact" id="railwayDisconnectButton" hidden>Disconnect</button>
-            </div>
-            <p class="railway-feedback-note" id="railwayFeedbackNote" role="status" aria-live="polite" hidden></p>
-          </form>
-
-          <div class="railway-farm-controls" id="railwayFarmPickerRow" hidden>
-            <label class="railway-farm-picker" for="railwayFarmSelect">
-              Synced Discord farm
-              <select id="railwayFarmSelect"></select>
-            </label>
-            <div class="settings-action-row">
-              <button type="button" class="button-secondary button-compact" id="toggleAssignDiscordFarmButton">
-                Assign person / channel
-              </button>
-              <button type="button" class="button-secondary button-compact" id="toggleCreateDiscordFarmButton">
-                + New farm in Discord
-              </button>
-            </div>
-          </div>
-
-          <form class="railway-create-farm-form" id="railwayAssignForm" hidden>
-            <h3>Assign person &amp; alert channel</h3>
-            <label for="assignDiscordChannelSelect">
-              Discord text channel for alerts
-              <select id="assignDiscordChannelSelect" required></select>
-            </label>
-            <label for="assignDiscordMemberSelect">
-              Assigned person to ping (@member)
-              <select id="assignDiscordMemberSelect">
-                <option value="">No specific person</option>
-              </select>
-            </label>
-            <label for="assignDiscordManualUserIdInput" id="assignDiscordManualUserIdRow" hidden>
-              Or paste Discord User ID (enable Server Members Intent in Discord Portal for dropdown)
-              <input
-                type="text"
-                inputmode="numeric"
-                id="assignDiscordManualUserIdInput"
-                placeholder="e.g. 123456789012345678"
-                autocomplete="off"
-              />
-            </label>
-            <label for="assignDiscordRoleSelect">
-              Or ping a @role instead (Crew mode)
-              <select id="assignDiscordRoleSelect">
-                <option value="">None</option>
-              </select>
-            </label>
-            <div class="settings-action-row">
-              <button type="submit" class="button-primary button-compact" id="saveAssignDiscordFarmButton">
-                Save assignment
-              </button>
-              <button type="button" class="button-ghost button-compact" id="cancelAssignDiscordFarmButton">
-                Cancel
-              </button>
-            </div>
-          </form>
-
-          <form class="railway-create-farm-form" id="railwayCreateFarmForm" hidden>
-            <h3>Create farm in Discord</h3>
-            <label for="newDiscordFarmNameInput">
-              Farm name
-              <input
-                type="text"
-                id="newDiscordFarmNameInput"
-                placeholder="e.g. Alex Farm"
-                maxlength="40"
-                required
-              />
-            </label>
-            <label for="newDiscordChannelSelect">
-              Discord channel for alerts &amp; dashboard
-              <select id="newDiscordChannelSelect" required></select>
-            </label>
-            <label for="newDiscordMemberSelect">
-              Assigned person to ping (@member)
-              <select id="newDiscordMemberSelect">
-                <option value="">No specific person</option>
-              </select>
-            </label>
-            <label for="newDiscordManualUserIdInput" id="newDiscordManualUserIdRow" hidden>
-              Or paste Discord User ID (enable Server Members Intent in Discord Portal for dropdown)
-              <input
-                type="text"
-                inputmode="numeric"
-                id="newDiscordManualUserIdInput"
-                placeholder="e.g. 123456789012345678"
-                autocomplete="off"
-              />
-            </label>
-            <label for="newDiscordRoleSelect">
-              Or ping a @role instead (Crew mode)
-              <select id="newDiscordRoleSelect">
-                <option value="">None (channel alert only)</option>
-              </select>
-            </label>
-            <label class="checkbox-inline" for="copyWebsiteTablesCheckbox">
-              <input type="checkbox" id="copyWebsiteTablesCheckbox" checked />
-              Carry over my current website tables &amp; timers
-            </label>
-            <div class="settings-action-row">
-              <button type="submit" class="button-primary button-compact" id="createDiscordFarmSubmitButton">
-                Create &amp; link to Discord
-              </button>
-              <button type="button" class="button-ghost button-compact" id="cancelCreateDiscordFarmButton">
-                Cancel
-              </button>
-            </div>
-          </form>
-        </section>
-
-        <section class="rail-section settings-panel">
-          <h2>Notifications and room settings</h2>
-          <div class="settings-grid">
-            <label for="notorietyBonusInput">
-              Notoriety bonus (%)
-              <input type="number" id="notorietyBonusInput" min="0" max="500" step="1" value="0" />
-            </label>
-            <div class="browser-notify-block">
-              <span class="field-caption">Desktop notifications</span>
-              <button type="button" class="button-secondary button-compact" id="enableBrowserAlertsButton">Enable browser alerts</button>
-            </div>
-          </div>
-
-          <label class="webhook-field" for="discordWebhookInput">
-            Optional Discord webhook URL (tab must stay open — use 24/7 Discord bot sync above for closed-tab pings)
-            <input
-              type="url"
-              id="discordWebhookInput"
-              placeholder="https://discord.com/api/webhooks/..."
-              autocomplete="off"
-            />
-          </label>
-
-          <div class="settings-action-row">
-            <button type="button" class="button-secondary button-compact" id="testAlarmButton">Test alarm (5s)</button>
-            <button type="button" class="button-danger button-compact" id="wipeResetButton">Wipe reset</button>
-          </div>
-        </section>
-
-        <section class="rail-section history-panel">
-          <div class="panel-header">
-            <h2>Recent harvests</h2>
-            <span class="panel-note tabular-number" id="harvestCountBadge">0 total</span>
-          </div>
-          <ul class="harvest-log-list" id="harvestLogList">
-            <li class="empty-log-item">No harvests logged yet. Click Harvest on any bench when ready.</li>
-          </ul>
-        </section>
-      </aside>
-    </main>
-
-    <footer class="site-footer">
-      <p>
-        Unofficial fan-made companion for ROB RUN. Runs 100% outside the game client in your browser with local storage.
-      </p>
-    </footer>
   </div>
 
-  <script src="run_grow_room_timer_dashboard.js"></script>
+  <div class="rr-dialog-backdrop" id="dialogBackdrop" aria-hidden="true"></div>
+  <div
+    class="rr-toast-region"
+    id="toastRegion"
+    role="region"
+    aria-label="Status notifications"
+    aria-live="polite"
+  ></div>
+
+  <script defer src="calculate_timers_payouts_and_screenshot_bars.js"></script>
+  <script defer src="manage_grow_room_state_timers_and_integrations.js"></script>
+  <script defer src="render_industrial_ui_primitives.js"></script>
+  <script defer src="render_grow_room_dashboard_views.js"></script>
+  <script defer src="run_grow_room_timer_dashboard.js"></script>
 </body>
 </html>

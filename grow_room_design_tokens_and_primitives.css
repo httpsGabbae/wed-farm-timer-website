@@ -1,0 +1,1705 @@
+/* ==========================================================================
+   ROB RUN Grow Room — Industrial Design Tokens & Reusable UI Primitives
+   Palette: Dark Botanical-Industrial Control Center
+   ========================================================================== */
+
+[hidden] {
+  display: none !important;
+}
+
+:root {
+  /* Core surfaces & structural colors (locked to design specification) */
+  --bg-main: #101412;
+  --bg-sidebar: #141A16;
+  --surface-primary: #191F1B;
+  --surface-elevated: #222A24;
+  --surface-well: #0D110F;
+  --surface-hover: #28312B;
+
+  /* Brand & functional accents */
+  --accent-primary: #B7F36B;
+  --accent-primary-hover: #C5F784;
+  --accent-primary-active: #A3DE57;
+  --accent-primary-ink: #101412;
+  --accent-primary-tint: rgba(183, 243, 107, 0.12);
+  --accent-primary-border: rgba(183, 243, 107, 0.38);
+
+  --accent-secondary: #718B73;
+  --accent-secondary-tint: rgba(113, 139, 115, 0.16);
+
+  /* Typography colors */
+  --text-primary: #F0F3ED;
+  --text-secondary: #929C93;
+  --text-muted: #6E7A70;
+
+  /* Structural borders */
+  --border-default: #303A32;
+  --border-subtle: rgba(48, 58, 50, 0.65);
+  --border-strong: #455448;
+
+  /* Semantic status palette */
+  --status-success: #82D99A;
+  --status-success-tint: rgba(130, 217, 154, 0.12);
+  --status-success-border: rgba(130, 217, 154, 0.36);
+
+  --status-warning: #F2C66D;
+  --status-warning-ink: #14110A;
+  --status-warning-tint: rgba(242, 198, 109, 0.14);
+  --status-warning-border: rgba(242, 198, 109, 0.42);
+
+  --status-error: #F07878;
+  --status-error-tint: rgba(240, 120, 120, 0.14);
+  --status-error-border: rgba(240, 120, 120, 0.42);
+
+  --status-info: #79B8E8;
+  --status-info-tint: rgba(121, 184, 232, 0.12);
+  --status-info-border: rgba(121, 184, 232, 0.36);
+
+  /* Bush rarity palette */
+  --rarity-green: #82D99A;
+  --rarity-green-tint: rgba(130, 217, 154, 0.14);
+  --rarity-purple: #B59BF0;
+  --rarity-purple-tint: rgba(181, 155, 240, 0.15);
+  --rarity-gold: #F2C66D;
+  --rarity-gold-tint: rgba(242, 198, 109, 0.15);
+
+  /* Typography scale & families */
+  --font-sans: "Inter", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", "Consolas", monospace;
+
+  --text-xs: 0.75rem;      /* 12px */
+  --text-sm: 0.8125rem;    /* 13px */
+  --text-base: 0.875rem;   /* 14px */
+  --text-md: 1rem;         /* 16px */
+  --text-lg: 1.25rem;      /* 20px */
+  --text-xl: 1.5rem;       /* 24px */
+  --text-2xl: 2rem;        /* 32px */
+  --text-hero: 2.375rem;   /* 38px */
+
+  /* Spacing & sizing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Machined industrial corner radii */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-pill: 999px;
+
+  /* Layout dimensions */
+  --sidebar-width: 248px;
+  --sidebar-collapsed-width: 68px;
+  --topbar-height: 56px;
+
+  /* Layering */
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-dropdown: 40;
+  --z-sidebar-backdrop: 55;
+  --z-sidebar-mobile: 60;
+  --z-dialog: 80;
+  --z-toast: 100;
+  --z-tooltip: 120;
+
+  /* Restrained motion */
+  --transition-fast: 120ms ease;
+  --transition-base: 180ms ease;
+
+  /* Subtle depth for floating overlays only */
+  --shadow-overlay: 0 12px 32px rgba(0, 0, 0, 0.48);
+  --shadow-toast: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+/* ==========================================================================
+   Base Reset & Global Accessibility
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: dark;
+  background-color: var(--bg-main);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: var(--text-base);
+  color: var(--text-primary);
+}
+
+a {
+  color: var(--accent-primary);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+:focus-visible,
+label.rr-btn:focus-within {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.rr-tabular {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.rr-muted {
+  color: var(--text-secondary);
+}
+
+.rr-text-sm {
+  font-size: var(--text-sm);
+}
+
+.rr-text-xs {
+  font-size: var(--text-xs);
+}
+
+.rr-code-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-default);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+}
+
+.rr-divider {
+  height: 1px;
+  width: 100%;
+  background-color: var(--border-default);
+  border: 0;
+  margin: var(--space-4) 0;
+}
+
+/* Subtle industrial scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-main);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* ==========================================================================
+   Primitive 1: Buttons (.rr-btn)
+   ========================================================================== */
+
+.rr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    opacity var(--transition-fast);
+}
+
+.rr-btn:hover:not(:disabled) {
+  background-color: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.rr-btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.rr-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.rr-btn--primary {
+  background-color: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary-ink);
+}
+
+.rr-btn--primary:hover:not(:disabled) {
+  background-color: var(--accent-primary-hover);
+  border-color: var(--accent-primary-hover);
+  color: var(--accent-primary-ink);
+}
+
+.rr-btn--primary:active:not(:disabled) {
+  background-color: var(--accent-primary-active);
+  border-color: var(--accent-primary-active);
+}
+
+.rr-btn--secondary {
+  background-color: var(--surface-elevated);
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+.rr-btn--secondary:hover:not(:disabled) {
+  background-color: var(--surface-hover);
+  border-color: var(--accent-secondary);
+}
+
+.rr-btn--ghost {
+  background-color: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+.rr-btn--ghost:hover:not(:disabled) {
+  background-color: var(--surface-elevated);
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+.rr-btn--ghost[aria-expanded="true"],
+.rr-btn--secondary[aria-expanded="true"] {
+  background-color: var(--surface-elevated);
+  border-color: var(--accent-secondary);
+  color: var(--text-primary);
+}
+
+.rr-btn--ready {
+  background-color: var(--status-warning);
+  border-color: var(--status-warning);
+  color: var(--status-warning-ink);
+}
+
+.rr-btn--ready:hover:not(:disabled) {
+  background-color: #F6D286;
+  border-color: #F6D286;
+  color: var(--status-warning-ink);
+}
+
+.rr-btn--danger {
+  background-color: var(--status-error-tint);
+  border-color: var(--status-error-border);
+  color: var(--status-error);
+}
+
+.rr-btn--danger:hover:not(:disabled) {
+  background-color: rgba(240, 120, 120, 0.22);
+  border-color: var(--status-error);
+  color: #FFD2D2;
+}
+
+.rr-btn--danger-solid {
+  background-color: var(--status-error);
+  border-color: var(--status-error);
+  color: #190909;
+}
+
+.rr-btn--danger-solid:hover:not(:disabled) {
+  background-color: #F49090;
+  border-color: #F49090;
+}
+
+.rr-btn--sm {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: var(--text-xs);
+  gap: 5px;
+}
+
+.rr-btn--lg {
+  min-height: 42px;
+  padding: 0 18px;
+  font-size: var(--text-base);
+}
+
+.rr-btn--block {
+  width: 100%;
+}
+
+.rr-btn-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* ==========================================================================
+   Primitive 2: Icon Buttons (.rr-icon-btn)
+   ========================================================================== */
+
+.rr-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.rr-icon-btn:hover:not(:disabled) {
+  background-color: var(--surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.rr-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.rr-icon-btn--sm {
+  width: 28px;
+  height: 28px;
+}
+
+.rr-icon-btn--ghost {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.rr-icon-btn--ghost:hover:not(:disabled) {
+  background-color: var(--surface-elevated);
+  border-color: var(--border-default);
+}
+
+.rr-icon-btn--danger:hover:not(:disabled) {
+  background-color: var(--status-error-tint);
+  border-color: var(--status-error-border);
+  color: var(--status-error);
+}
+
+/* ==========================================================================
+   Primitive 3: Cards (.rr-card)
+   ========================================================================== */
+
+.rr-card {
+  background-color: var(--surface-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rr-card--elevated {
+  background-color: var(--surface-elevated);
+}
+
+.rr-card--interactive {
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.rr-card--interactive:hover {
+  border-color: var(--border-strong);
+  background-color: var(--surface-elevated);
+}
+
+.rr-card--running {
+  border-color: var(--border-strong);
+  border-left: 3px solid var(--accent-primary);
+}
+
+.rr-card--ready {
+  border-color: var(--status-warning-border);
+  border-left: 3px solid var(--status-warning);
+}
+
+.rr-card--error {
+  border-color: var(--status-error-border);
+  border-left: 3px solid var(--status-error);
+}
+
+.rr-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.rr-card-header--borderless {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.rr-card-header-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rr-card-title {
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.rr-card-subtitle {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.rr-card-body {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  flex: 1;
+}
+
+.rr-card--compact .rr-card-header,
+.rr-card--compact .rr-card-body {
+  padding: var(--space-3);
+}
+
+.rr-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  background-color: rgba(16, 20, 18, 0.35);
+  border-bottom-left-radius: var(--radius-md);
+  border-bottom-right-radius: var(--radius-md);
+}
+
+/* ==========================================================================
+   Primitive 4: Status Badges & Indicator Dots (.rr-badge, .rr-status-dot)
+   ========================================================================== */
+
+.rr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.rr-badge--neutral {
+  background-color: var(--surface-elevated);
+  border-color: var(--border-default);
+  color: var(--text-secondary);
+}
+
+.rr-badge--accent {
+  background-color: var(--accent-primary-tint);
+  border-color: var(--accent-primary-border);
+  color: var(--accent-primary);
+}
+
+.rr-badge--success {
+  background-color: var(--status-success-tint);
+  border-color: var(--status-success-border);
+  color: var(--status-success);
+}
+
+.rr-badge--warning {
+  background-color: var(--status-warning-tint);
+  border-color: var(--status-warning-border);
+  color: var(--status-warning);
+}
+
+.rr-badge--error {
+  background-color: var(--status-error-tint);
+  border-color: var(--status-error-border);
+  color: var(--status-error);
+}
+
+.rr-badge--info {
+  background-color: var(--status-info-tint);
+  border-color: var(--status-info-border);
+  color: var(--status-info);
+}
+
+.rr-badge--rarity-green {
+  background-color: var(--rarity-green-tint);
+  border-color: rgba(130, 217, 154, 0.35);
+  color: var(--rarity-green);
+}
+
+.rr-badge--rarity-purple {
+  background-color: var(--rarity-purple-tint);
+  border-color: rgba(181, 155, 240, 0.38);
+  color: var(--rarity-purple);
+}
+
+.rr-badge--rarity-gold {
+  background-color: var(--rarity-gold-tint);
+  border-color: rgba(242, 198, 109, 0.38);
+  color: var(--rarity-gold);
+}
+
+.rr-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background-color: var(--text-muted);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.rr-status-dot.is-live,
+.rr-status-dot.is-running {
+  background-color: var(--accent-primary);
+}
+
+.rr-status-dot.is-connected,
+.rr-status-dot.is-success {
+  background-color: var(--status-success);
+}
+
+.rr-status-dot.is-ready,
+.rr-status-dot.is-warning {
+  background-color: var(--status-warning);
+}
+
+.rr-status-dot.is-error,
+.rr-status-dot.is-failed {
+  background-color: var(--status-error);
+}
+
+.rr-status-dot.is-connecting,
+.rr-status-dot.is-info {
+  background-color: var(--status-info);
+}
+
+.rr-status-dot.is-offline,
+.rr-status-dot.is-idle {
+  background-color: var(--accent-secondary);
+}
+
+/* ==========================================================================
+   Primitive 5: Navigation Items (.rr-nav-item)
+   ========================================================================== */
+
+.rr-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rr-nav-group + .rr-nav-group {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.rr-nav-group-label {
+  padding: 4px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+
+.rr-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.rr-nav-item:hover {
+  background-color: var(--surface-primary);
+  color: var(--text-primary);
+}
+
+.rr-nav-item.is-active {
+  background-color: var(--surface-elevated);
+  border-color: var(--border-default);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.rr-nav-item.is-active::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background-color: var(--accent-primary);
+}
+
+.rr-nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--accent-secondary);
+  flex-shrink: 0;
+}
+
+.rr-nav-item:hover .rr-nav-icon {
+  color: var(--text-primary);
+}
+
+.rr-nav-item.is-active .rr-nav-icon {
+  color: var(--accent-primary);
+}
+
+.rr-nav-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rr-nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background-color: var(--surface-primary);
+  border: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.rr-nav-badge.is-ready {
+  background-color: var(--status-warning-tint);
+  border-color: var(--status-warning-border);
+  color: var(--status-warning);
+}
+
+.rr-nav-badge.is-live {
+  background-color: var(--accent-primary-tint);
+  border-color: var(--accent-primary-border);
+  color: var(--accent-primary);
+}
+
+/* ==========================================================================
+   Primitive 6: Dialogs (.rr-dialog-backdrop, .rr-dialog)
+   ========================================================================== */
+
+.rr-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background-color: rgba(8, 11, 9, 0.78);
+}
+
+.rr-dialog-backdrop.is-open {
+  display: flex;
+}
+
+.rr-dialog {
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100vh - 32px);
+  background-color: var(--surface-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.rr-dialog--sm {
+  max-width: 400px;
+}
+
+.rr-dialog--lg {
+  max-width: 640px;
+}
+
+.rr-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border-default);
+  background-color: var(--bg-sidebar);
+}
+
+.rr-dialog-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.rr-dialog-body {
+  padding: var(--space-5);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.rr-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--border-default);
+  background-color: var(--bg-sidebar);
+}
+
+/* ==========================================================================
+   Primitive 7: Dropdowns & Selects (.rr-select, .rr-dropdown)
+   ========================================================================== */
+
+.rr-select {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 32px 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-well);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23929C93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 14px;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.rr-select:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.rr-select:focus {
+  border-color: var(--accent-primary);
+}
+
+.rr-select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rr-select option {
+  background-color: var(--surface-primary);
+  color: var(--text-primary);
+}
+
+.rr-dropdown {
+  position: relative;
+  display: inline-flex;
+}
+
+.rr-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: var(--z-dropdown);
+  min-width: 180px;
+  padding: 4px;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rr-dropdown-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.rr-dropdown-item:hover {
+  background-color: var(--surface-hover);
+}
+
+.rr-dropdown-item.is-danger {
+  color: var(--status-error);
+}
+
+/* ==========================================================================
+   Primitive 8: Form Fields, Secret Inputs, Toggles & Checkboxes
+   ========================================================================== */
+
+.rr-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rr-field--inline {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rr-field-label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.rr-field-hint {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.rr-field-error {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--status-error);
+  line-height: 1.35;
+}
+
+.rr-input,
+.rr-textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-well);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.rr-input::placeholder,
+.rr-textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.rr-input:hover:not(:disabled),
+.rr-textarea:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.rr-input:focus,
+.rr-textarea:focus {
+  border-color: var(--accent-primary);
+}
+
+.rr-input:disabled,
+.rr-textarea:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rr-input.is-invalid,
+.rr-select.is-invalid {
+  border-color: var(--status-error);
+}
+
+.rr-input-group {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.rr-input-group > .rr-input,
+.rr-input-group > .rr-select {
+  flex: 1;
+}
+
+.rr-secret-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.rr-secret-field .rr-input {
+  padding-right: 40px;
+}
+
+.rr-secret-field .rr-icon-btn {
+  position: absolute;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+  border-color: transparent;
+  background-color: transparent;
+}
+
+.rr-secret-field .rr-icon-btn:hover:not(:disabled) {
+  background-color: var(--surface-elevated);
+  border-color: var(--border-default);
+}
+
+/* Industrial switch toggle */
+.rr-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.rr-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rr-toggle-track {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-well);
+  border: 1px solid var(--border-strong);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+  flex-shrink: 0;
+}
+
+.rr-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background-color: var(--text-secondary);
+  transition: transform var(--transition-fast), background-color var(--transition-fast);
+}
+
+.rr-toggle[aria-pressed="true"] .rr-toggle-track,
+.rr-toggle.is-checked .rr-toggle-track {
+  background-color: var(--accent-primary-tint);
+  border-color: var(--accent-primary);
+}
+
+.rr-toggle[aria-pressed="true"] .rr-toggle-thumb,
+.rr-toggle.is-checked .rr-toggle-thumb {
+  transform: translateX(18px);
+  background-color: var(--accent-primary);
+}
+
+/* Checkbox */
+.rr-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.rr-checkbox input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.rr-form-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+}
+
+.rr-form-grid--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.rr-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+
+/* ==========================================================================
+   Primitive 9: Tooltips (.rr-tooltip-trigger, .rr-tooltip, [data-tooltip])
+   ========================================================================== */
+
+.rr-tooltip-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.rr-tooltip {
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-tooltip);
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  max-width: 240px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  box-shadow: var(--shadow-toast);
+  transition: opacity var(--transition-fast);
+}
+
+.rr-tooltip-trigger:hover > .rr-tooltip,
+.rr-tooltip-trigger:focus-within > .rr-tooltip {
+  opacity: 1;
+  visibility: visible;
+}
+
+[data-tooltip] {
+  position: relative;
+}
+
+[data-tooltip]:hover::after,
+[data-tooltip]:focus-visible::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-tooltip);
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: var(--shadow-toast);
+}
+
+/* ==========================================================================
+   Primitive 10: Toast Notifications (.rr-toast-region, .rr-toast)
+   ========================================================================== */
+
+.rr-toast-region {
+  position: fixed;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(380px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.rr-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent-primary);
+  background-color: var(--surface-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-toast);
+  animation: rr-toast-in 160ms ease-out;
+}
+
+.rr-toast--success {
+  border-left-color: var(--status-success);
+}
+
+.rr-toast--warning {
+  border-left-color: var(--status-warning);
+}
+
+.rr-toast--error {
+  border-left-color: var(--status-error);
+}
+
+.rr-toast--info {
+  border-left-color: var(--status-info);
+}
+
+.rr-toast-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.rr-toast-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.rr-toast-message {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.rr-toast-close {
+  flex-shrink: 0;
+}
+
+@keyframes rr-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ==========================================================================
+   Primitive 11: Progress Indicators & Stepper (.rr-progress, .rr-stepper)
+   ========================================================================== */
+
+.rr-progress {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--surface-elevated);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+}
+
+.rr-progress--sm {
+  height: 4px;
+}
+
+.rr-progress--lg {
+  height: 10px;
+}
+
+.rr-progress-bar {
+  height: 100%;
+  width: 0%;
+  background-color: var(--accent-primary);
+  transition: width 320ms linear, background-color var(--transition-fast);
+}
+
+.rr-progress-bar.is-ready,
+.rr-progress-bar.is-warning {
+  background-color: var(--status-warning);
+}
+
+.rr-progress-bar.is-success {
+  background-color: var(--status-success);
+}
+
+.rr-progress-bar.is-error {
+  background-color: var(--status-error);
+}
+
+.rr-progress-bar.is-idle {
+  background-color: var(--accent-secondary);
+}
+
+/* Multi-step guided progress bar (used in Screenshot Sync 6-step workflow) */
+.rr-stepper {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.rr-stepper-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-primary);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  min-width: 0;
+}
+
+.rr-stepper-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.rr-stepper-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rr-stepper-item.is-active {
+  border-color: var(--accent-primary-border);
+  background-color: var(--accent-primary-tint);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.rr-stepper-item.is-active .rr-stepper-index {
+  background-color: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary-ink);
+}
+
+.rr-stepper-item.is-complete {
+  border-color: var(--status-success-border);
+  background-color: var(--surface-elevated);
+  color: var(--text-primary);
+}
+
+.rr-stepper-item.is-complete .rr-stepper-index {
+  background-color: var(--status-success-tint);
+  border-color: var(--status-success);
+  color: var(--status-success);
+}
+
+/* ==========================================================================
+   Primitive 12: Timer Displays (.rr-timer)
+   ========================================================================== */
+
+.rr-timer {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.05;
+  color: var(--text-primary);
+}
+
+.rr-timer--hero {
+  font-size: var(--text-hero);
+}
+
+.rr-timer--card {
+  font-size: var(--text-2xl);
+}
+
+.rr-timer--compact {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.rr-timer.is-running {
+  color: var(--accent-primary);
+}
+
+.rr-timer.is-ready {
+  color: var(--status-warning);
+}
+
+.rr-timer.is-idle,
+.rr-timer.is-empty {
+  color: var(--text-secondary);
+}
+
+.rr-timer.is-error {
+  color: var(--status-error);
+}
+
+/* ==========================================================================
+   Primitive 13: Empty States (.rr-empty-state)
+   ========================================================================== */
+
+.rr-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-5);
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background-color: rgba(16, 20, 18, 0.45);
+}
+
+.rr-empty-state--compact {
+  padding: var(--space-5) var(--space-4);
+}
+
+.rr-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-default);
+  color: var(--accent-secondary);
+  margin-bottom: var(--space-1);
+}
+
+.rr-empty-title {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.rr-empty-desc {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  max-width: 420px;
+  line-height: 1.45;
+}
+
+.rr-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+/* ==========================================================================
+   Primitive 14: Loading States & Skeletons (.rr-skeleton, .rr-spinner)
+   ========================================================================== */
+
+.rr-skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-elevated);
+}
+
+.rr-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(240, 243, 237, 0.06) 50%,
+    transparent 100%
+  );
+  animation: rr-skeleton-shimmer 1.5s infinite;
+}
+
+.rr-skeleton--line {
+  height: 14px;
+  width: 100%;
+}
+
+.rr-skeleton--title {
+  height: 22px;
+  width: 45%;
+}
+
+.rr-skeleton--card {
+  height: 120px;
+  width: 100%;
+  border-radius: var(--radius-md);
+}
+
+@keyframes rr-skeleton-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.rr-spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent-primary);
+  animation: rr-spin 700ms linear infinite;
+  flex-shrink: 0;
+}
+
+.rr-spinner--sm {
+  width: 13px;
+  height: 13px;
+  border-width: 1.5px;
+}
+
+@keyframes rr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ==========================================================================
+   Primitive 15: Confirmation Dialogs (.rr-confirm-dialog) & Callouts
+   ========================================================================== */
+
+.rr-confirm-dialog {
+  max-width: 460px;
+}
+
+.rr-confirm-warning {
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--status-warning-border);
+  background-color: var(--status-warning-tint);
+  color: var(--status-warning);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.rr-confirm-warning.is-danger {
+  border-color: var(--status-error-border);
+  background-color: var(--status-error-tint);
+  color: var(--status-error);
+}
+
+.rr-confirm-impact-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--surface-well);
+}
+
+.rr-confirm-impact-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.rr-confirm-impact-item.is-destructive {
+  color: var(--status-error);
+}
+
+.rr-confirm-impact-item.is-preserved {
+  color: var(--status-success);
+}
+
+/* Inline alert callout for forms, permissions, and disclaimers */
+.rr-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  border-left-width: 3px;
+  background-color: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+.rr-callout--info {
+  border-left-color: var(--status-info);
+  background-color: var(--status-info-tint);
+  color: var(--text-primary);
+}
+
+.rr-callout--success {
+  border-left-color: var(--status-success);
+  background-color: var(--status-success-tint);
+  color: var(--text-primary);
+}
+
+.rr-callout--warning {
+  border-left-color: var(--status-warning);
+  background-color: var(--status-warning-tint);
+  color: var(--text-primary);
+}
+
+.rr-callout--error {
+  border-left-color: var(--status-error);
+  background-color: var(--status-error-tint);
+  color: var(--text-primary);
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
