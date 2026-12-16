@@ -1004,6 +1004,7 @@ if (typeof document !== "undefined") {
     const fetchOptions = { method, headers };
     if (bodyPayload !== null) {
       headers["Content-Type"] = "application/json";
+      fetchOptions.keepalive = true;
       fetchOptions.body = JSON.stringify({
         ...bodyPayload,
         actorName: railwayConfig.actorName.trim() || "Web Dashboard",
@@ -2806,6 +2807,13 @@ if (typeof document !== "undefined") {
     renderEntirePage();
     syncApplyForm.hidden = true;
     showStatusBanner(`Synced Table ${targetTable.tableNumber} to ${formatClockCountdown(parsedSeconds)} remaining.`);
+  });
+
+  window.addEventListener("beforeunload", (unloadEvent) => {
+    if (isSyncRequestInFlight) {
+      unloadEvent.preventDefault();
+      unloadEvent.returnValue = "";
+    }
   });
 
   updateRailwayConnectionUi();
