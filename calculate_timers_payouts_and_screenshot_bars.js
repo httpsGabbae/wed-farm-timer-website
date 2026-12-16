@@ -590,7 +590,7 @@
 
   function createDefaultRoomState() {
     return {
-      formulaMode: "time_reduction",
+      formulaMode: "speed_multiplier",
       warningFiveMinutesEnabled: true,
       soundEnabled: true,
       notorietyBonusPercent: 0,
@@ -614,7 +614,7 @@
     }
 
     const safeFormulaMode =
-      rawParsed.formulaMode === "speed_multiplier" ? "speed_multiplier" : "time_reduction";
+      rawParsed.formulaMode === "time_reduction" ? "time_reduction" : "speed_multiplier";
     const parsedNotoriety = Number(rawParsed.notorietyBonusPercent);
     const safeNotoriety =
       Number.isFinite(parsedNotoriety) && parsedNotoriety >= 0

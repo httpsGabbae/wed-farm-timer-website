@@ -45,6 +45,7 @@
   const TICK_INTERVAL_MS = 1000;
   const RAILWAY_POLL_INTERVAL_MS = 10000;
   const TEST_ALARM_DELAY_SECONDS = 5;
+  const BUSH_SYNC_DEBOUNCE_MS = 250;
 
   const eventListeners = {
     stateChange: new Set(),
@@ -79,6 +80,7 @@
     farmMode: null,
   };
   let isSyncRequestInFlight = false;
+  let inFlightBushSyncCount = 0;
   let lastRailwaySyncedAtMs = null;
   let lastRailwayError = null;
   let railwayFeedbackMessage = "";
@@ -94,6 +96,7 @@
   const tableErrorsByNumber = new Map();
   const notifiedWarningCycleKeys = new Set();
   const notifiedReadyCycleKeys = new Set();
+  const pendingBushSyncByTable = new Map();
 
   let screenshotSession = createEmptyScreenshotSession(1);
 
@@ -460,6 +463,20 @@
     return { tablesLive, tablesLiveByNumber, roomMetrics };
   }
 
+  function hasPendingBushSyncs() {
+    return pendingBushSyncByTable.size > 0;
+  }
+
+  function clearAllPendingBushSyncTimers() {
+    pendingBushSyncByTable.forEach((entry) => {
+      if (entry.timerId !== null) {
+        clearTimeout(entry.timerId);
+        entry.timerId = null;
+      }
+    });
+    pendingBushSyncByTable.clear();
+  }
+
   function buildRailwaySnapshot() {
     const activeFarmRecord = availableRailwayFarms.find(
       (farm) => farm.farmId === railwayConfig.farmId
@@ -468,7 +485,7 @@
       status: railwayStatus,
       isConnected: isRailwayConnected(),
       isAuthenticated: isRailwayAuthenticated(),
-      isSyncInFlight: isSyncRequestInFlight,
+      isSyncInFlight: isSyncRequestInFlight || inFlightBushSyncCount > 0,
       config: {
         apiUrl: railwayConfig.apiUrl || "",
         hasPasscode: Boolean(railwayConfig.passcode),
@@ -849,21 +866,31 @@
         : 0;
 
     const syncedTables = Array.isArray(payload.tables)
-      ? payload.tables.map((table) => ({
-          ...createEmptyTableRecord(table.tableNumber),
-          ...table,
-          fanCount: clampBoosterCount(table.fanCount),
-          waterPumpCount: clampBoosterCount(table.waterPumpCount),
-          uvLampCount: clampBoosterCount(table.uvLampCount),
-          timerStartedAtMs:
-            table.timerStartedAtMs !== null && table.timerStartedAtMs !== undefined
-              ? table.timerStartedAtMs + serverOffsetMs
-              : null,
-          timerReadyAtMs:
-            table.timerReadyAtMs !== null && table.timerReadyAtMs !== undefined
-              ? table.timerReadyAtMs + serverOffsetMs
-              : null,
-        }))
+      ? payload.tables.map((table) => {
+          const baseTable = {
+            ...createEmptyTableRecord(table.tableNumber),
+            ...table,
+            fanCount: clampBoosterCount(table.fanCount),
+            waterPumpCount: clampBoosterCount(table.waterPumpCount),
+            uvLampCount: clampBoosterCount(table.uvLampCount),
+            timerStartedAtMs:
+              table.timerStartedAtMs !== null && table.timerStartedAtMs !== undefined
+                ? table.timerStartedAtMs + serverOffsetMs
+                : null,
+            timerReadyAtMs:
+              table.timerReadyAtMs !== null && table.timerReadyAtMs !== undefined
+                ? table.timerReadyAtMs + serverOffsetMs
+                : null,
+          };
+
+          const pendingBushEntry = pendingBushSyncByTable.get(baseTable.tableNumber);
+          if (pendingBushEntry && pendingBushEntry.farmId === railwayConfig.farmId) {
+            baseTable.uncommonBushCount = pendingBushEntry.targetCounts.uncommonBushCount;
+            baseTable.epicBushCount = pendingBushEntry.targetCounts.epicBushCount;
+            baseTable.legendaryBushCount = pendingBushEntry.targetCounts.legendaryBushCount;
+          }
+          return baseTable;
+        })
       : [createEmptyTableRecord(1)];
 
     currentRailwayFarmMeta = {
@@ -875,7 +902,7 @@
 
     roomState = {
       ...roomState,
-      formulaMode: payload.formulaMode === "speed_multiplier" ? "speed_multiplier" : "time_reduction",
+      formulaMode: payload.formulaMode === "time_reduction" ? "time_reduction" : "speed_multiplier",
       warningFiveMinutesEnabled: Boolean(payload.warningFiveMinutesEnabled),
       notorietyBonusPercent: Number(payload.notorietyBonusPercent) || 0,
       totalHarvestCount: Number(payload.totalHarvestCount) || 0,
@@ -896,9 +923,206 @@
     emitEvent("screenshotChange", snapshot.screenshot);
   }
 
+  async function flushTableBushSync(tableNumber) {
+    const entry = pendingBushSyncByTable.get(tableNumber);
+    if (!entry) {
+      return { ok: true };
+    }
+    if (entry.timerId !== null) {
+      clearTimeout(entry.timerId);
+      entry.timerId = null;
+    }
+
+    if (entry.inFlightPromise) {
+      await entry.inFlightPromise;
+      const followUpEntry = pendingBushSyncByTable.get(tableNumber);
+      if (followUpEntry && !followUpEntry.inFlightPromise) {
+        return flushTableBushSync(tableNumber);
+      }
+      return { ok: true };
+    }
+
+    const targetFarmId = entry.farmId;
+    const sentRevision = entry.revision;
+    const sentCounts = { ...entry.targetCounts };
+    const capturedApiUrl = railwayConfig.apiUrl;
+    const capturedPasscode = railwayConfig.passcode;
+    const capturedActorName = railwayConfig.actorName.trim() || "Web Dashboard";
+
+    if (!capturedApiUrl || !capturedPasscode || targetFarmId === null) {
+      pendingBushSyncByTable.delete(tableNumber);
+      return { ok: false, error: "Not connected to Railway." };
+    }
+
+    entry.inFlightRevision = sentRevision;
+
+    const syncPromise = (async () => {
+      inFlightBushSyncCount += 1;
+      emitEvent("connectionChange", buildRailwaySnapshot());
+      try {
+        const response = await fetch(`${capturedApiUrl}/api/farms/${targetFarmId}/action`, {
+          method: "POST",
+          keepalive: true,
+          headers: {
+            Authorization: `Bearer ${capturedPasscode}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            action: "set_table_bushes",
+            tableNumber,
+            uncommonBushCount: sentCounts.uncommonBushCount,
+            epicBushCount: sentCounts.epicBushCount,
+            legendaryBushCount: sentCounts.legendaryBushCount,
+            actorName: capturedActorName,
+          }),
+        });
+        let parsedJson = null;
+        try {
+          parsedJson = await response.json();
+        } catch {
+          parsedJson = null;
+        }
+        if (!response.ok) {
+          const errorDetail =
+            parsedJson && parsedJson.error ? parsedJson.error : `HTTP ${response.status}`;
+          throw new Error(errorDetail);
+        }
+
+        const currentEntry = pendingBushSyncByTable.get(tableNumber);
+        if (!currentEntry || currentEntry.farmId !== targetFarmId) {
+          return { ok: true };
+        }
+
+        currentEntry.lastConfirmedCounts = { ...sentCounts };
+        currentEntry.inFlightRevision = null;
+        currentEntry.inFlightPromise = null;
+
+        if (currentEntry.revision === sentRevision) {
+          pendingBushSyncByTable.delete(tableNumber);
+          tableErrorsByNumber.delete(tableNumber);
+          if (isRailwayConnected() && railwayConfig.farmId === targetFarmId && parsedJson) {
+            applyRailwayFarmPayload(parsedJson);
+          }
+          return { ok: true };
+        }
+
+        if (isRailwayConnected() && railwayConfig.farmId === targetFarmId && parsedJson) {
+          applyRailwayFarmPayload(parsedJson);
+        }
+        if (currentEntry.timerId === null) {
+          return flushTableBushSync(tableNumber);
+        }
+        return { ok: true };
+      } catch (actionError) {
+        const safeErrorMsg =
+          actionError && actionError.message ? actionError.message : "Request failed.";
+        const currentEntry = pendingBushSyncByTable.get(tableNumber);
+
+        if (currentEntry && currentEntry.farmId === targetFarmId) {
+          currentEntry.inFlightRevision = null;
+          currentEntry.inFlightPromise = null;
+
+          if (currentEntry.revision === sentRevision) {
+            const rollbackCounts = { ...currentEntry.lastConfirmedCounts };
+            pendingBushSyncByTable.delete(tableNumber);
+
+            if (isRailwayConnected() && railwayConfig.farmId === targetFarmId) {
+              const liveTable = findTableByNumber(tableNumber);
+              if (liveTable) {
+                liveTable.uncommonBushCount = rollbackCounts.uncommonBushCount;
+                liveTable.epicBushCount = rollbackCounts.epicBushCount;
+                liveTable.legendaryBushCount = rollbackCounts.legendaryBushCount;
+              }
+              lastRailwayError = safeErrorMsg;
+              tableErrorsByNumber.set(tableNumber, safeErrorMsg);
+              emitToast("error", "Railway sync error", safeErrorMsg);
+              const snapshot = getSnapshot();
+              emitEvent("connectionChange", snapshot.railway);
+              emitEvent("stateChange", snapshot);
+            }
+            return { ok: false, error: safeErrorMsg };
+          }
+
+          if (currentEntry.timerId === null) {
+            return flushTableBushSync(tableNumber);
+          }
+        }
+        return { ok: false, error: safeErrorMsg };
+      } finally {
+        inFlightBushSyncCount = Math.max(0, inFlightBushSyncCount - 1);
+        emitEvent("connectionChange", buildRailwaySnapshot());
+      }
+    })();
+
+    entry.inFlightPromise = syncPromise;
+    return syncPromise;
+  }
+
+  async function flushAllPendingBushSyncs() {
+    if (pendingBushSyncByTable.size === 0) {
+      return;
+    }
+    const tableNumbersToFlush = Array.from(pendingBushSyncByTable.keys());
+    await Promise.all(tableNumbersToFlush.map((tableNum) => flushTableBushSync(tableNum)));
+  }
+
+  function applyOptimisticTableBushCounts(tableNumber, tableRecord, updatedCounts) {
+    const previousCounts = {
+      uncommonBushCount: tableRecord.uncommonBushCount,
+      epicBushCount: tableRecord.epicBushCount,
+      legendaryBushCount: tableRecord.legendaryBushCount,
+    };
+
+    tableRecord.uncommonBushCount = updatedCounts.uncommonBushCount;
+    tableRecord.epicBushCount = updatedCounts.epicBushCount;
+    tableRecord.legendaryBushCount = updatedCounts.legendaryBushCount;
+    tableErrorsByNumber.delete(tableNumber);
+
+    if (!isRailwayConnected()) {
+      commitLocalStateChange();
+      return { ok: true };
+    }
+
+    const activeFarmId = railwayConfig.farmId;
+    let pendingEntry = pendingBushSyncByTable.get(tableNumber);
+    if (!pendingEntry || pendingEntry.farmId !== activeFarmId) {
+      if (pendingEntry && pendingEntry.timerId !== null) {
+        clearTimeout(pendingEntry.timerId);
+      }
+      pendingEntry = {
+        revision: 0,
+        timerId: null,
+        inFlightRevision: null,
+        inFlightPromise: null,
+        targetCounts: { ...updatedCounts },
+        lastConfirmedCounts: previousCounts,
+        farmId: activeFarmId,
+      };
+      pendingBushSyncByTable.set(tableNumber, pendingEntry);
+    }
+
+    pendingEntry.revision += 1;
+    pendingEntry.targetCounts = { ...updatedCounts };
+
+    if (pendingEntry.timerId !== null) {
+      clearTimeout(pendingEntry.timerId);
+    }
+    pendingEntry.timerId = setTimeout(() => {
+      flushTableBushSync(tableNumber);
+    }, BUSH_SYNC_DEBOUNCE_MS);
+
+    const snapshot = getSnapshot();
+    updateDocumentTitleFromMetrics(snapshot.roomMetrics);
+    emitEvent("stateChange", snapshot);
+    return { ok: true };
+  }
+
   async function executeRailwayFarmAction(actionPayload, successMessage = null, tableNumberForError = null) {
     if (!isRailwayConnected()) {
       return { ok: false, error: "Not connected to Railway." };
+    }
+    if (actionPayload && actionPayload.action !== "set_table_bushes") {
+      await flushAllPendingBushSyncs();
     }
     isSyncRequestInFlight = true;
     emitEvent("connectionChange", buildRailwaySnapshot());
@@ -935,6 +1159,9 @@
 
   async function pollRailwayFarmState(manualRefresh = false) {
     if (!isRailwayConnected() || isSyncRequestInFlight) {
+      return false;
+    }
+    if (!manualRefresh && (hasPendingBushSyncs() || inFlightBushSyncCount > 0)) {
       return false;
     }
     if (!manualRefresh && typeof document !== "undefined" && document.visibilityState !== "visible") {
@@ -1103,6 +1330,10 @@
   }
 
   function disconnectRailway() {
+    if (hasPendingBushSyncs()) {
+      flushAllPendingBushSyncs();
+      clearAllPendingBushSyncTimers();
+    }
     railwayStatus = "disconnected";
     availableRailwayFarms = [];
     availableDiscordTargets = {
@@ -1146,6 +1377,7 @@
     if (Number.isNaN(parsedId) || !isRailwayConnected()) {
       return { ok: false, error: "Select a valid synced farm." };
     }
+    await flushAllPendingBushSyncs();
     railwayConfig.farmId = parsedId;
     saveRailwayConfigToStorage();
     const ok = await pollRailwayFarmState(true);
@@ -1588,24 +1820,7 @@
         rarityField === "legendaryBushCount" ? nextCount : tableRecord.legendaryBushCount,
     };
 
-    if (isRailwayConnected()) {
-      return executeRailwayFarmAction(
-        {
-          action: "set_table_bushes",
-          tableNumber: targetNumber,
-          ...updatedCounts,
-        },
-        null,
-        targetNumber
-      );
-    }
-
-    tableRecord.uncommonBushCount = updatedCounts.uncommonBushCount;
-    tableRecord.epicBushCount = updatedCounts.epicBushCount;
-    tableRecord.legendaryBushCount = updatedCounts.legendaryBushCount;
-    tableErrorsByNumber.delete(targetNumber);
-    commitLocalStateChange();
-    return { ok: true };
+    return applyOptimisticTableBushCounts(targetNumber, tableRecord, updatedCounts);
   }
 
   async function setTableBushSlot(tableNumber, slotIndex, rarityChoice) {
@@ -1626,24 +1841,7 @@
     updatedSlots[parsedSlotIndex] = rarityChoice;
     const updatedCounts = mapSixSlotsToBushCounts(updatedSlots);
 
-    if (isRailwayConnected()) {
-      return executeRailwayFarmAction(
-        {
-          action: "set_table_bushes",
-          tableNumber: targetNumber,
-          ...updatedCounts,
-        },
-        null,
-        targetNumber
-      );
-    }
-
-    tableRecord.uncommonBushCount = updatedCounts.uncommonBushCount;
-    tableRecord.epicBushCount = updatedCounts.epicBushCount;
-    tableRecord.legendaryBushCount = updatedCounts.legendaryBushCount;
-    tableErrorsByNumber.delete(targetNumber);
-    commitLocalStateChange();
-    return { ok: true };
+    return applyOptimisticTableBushCounts(targetNumber, tableRecord, updatedCounts);
   }
 
   async function setTableCustomMinutes(tableNumber, rawText) {
@@ -2183,8 +2381,17 @@
     }
   }
 
+  function handlePageHide() {
+    if (hasPendingBushSyncs()) {
+      flushAllPendingBushSyncs();
+    }
+  }
+
   function handleBeforeUnload(unloadEvent) {
-    if (isSyncRequestInFlight) {
+    if (hasPendingBushSyncs()) {
+      flushAllPendingBushSyncs();
+    }
+    if (isSyncRequestInFlight || hasPendingBushSyncs() || inFlightBushSyncCount > 0) {
       unloadEvent.preventDefault();
       unloadEvent.returnValue = "";
     }
@@ -2213,6 +2420,7 @@
 
       window.addEventListener("focus", handleWindowVisibilityOrFocus);
       window.addEventListener("beforeunload", handleBeforeUnload);
+      window.addEventListener("pagehide", handlePageHide);
     }
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", handleWindowVisibilityOrFocus);
@@ -2242,9 +2450,11 @@
       railwayPollIntervalId = null;
     }
     clearTestAlarmTimers();
+    clearAllPendingBushSyncTimers();
     if (typeof window !== "undefined") {
       window.removeEventListener("focus", handleWindowVisibilityOrFocus);
       window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener("pagehide", handlePageHide);
     }
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", handleWindowVisibilityOrFocus);

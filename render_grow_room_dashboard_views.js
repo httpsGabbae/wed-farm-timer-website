@@ -2362,7 +2362,7 @@
               <div class="rr-setting-info">
                 <span class="rr-setting-title">Booster formula mode</span>
                 <span class="rr-setting-desc">
-                  Time reduction: 60m × (1 − boost%) → 30m at max +50%. Speed multiplier: 60m ÷ (1 + boost%) → 40m at max +50%.
+                  Speed multiplier (ROB RUN default): 60m ÷ (1 + boost%) → 40m at max +50%. Time reduction: 60m × (1 − boost%) → 30m at max +50%.
                 </span>
               </div>
               <div class="rr-setting-control">
@@ -2370,8 +2370,8 @@
                   id: "settingsFormulaSelect",
                   label: "",
                   options: [
-                    { value: "time_reduction", label: "Time reduction (default)" },
-                    { value: "speed_multiplier", label: "Speed multiplier" },
+                    { value: "speed_multiplier", label: "Speed multiplier (default · 40m max)" },
+                    { value: "time_reduction", label: "Time reduction (30m max)" },
                   ],
                   selectedValue: roomState.formulaMode,
                   data: { action: "select-formula-mode" },
