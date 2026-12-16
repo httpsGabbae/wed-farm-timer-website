@@ -1139,7 +1139,7 @@
       if (successMessage) {
         emitToast("success", "Synced with Railway", successMessage);
       }
-      return { ok: true };
+      return { ok: true, payload: updatedPayload };
     } catch (actionError) {
       const safeErrorMsg = actionError && actionError.message ? actionError.message : "Request failed.";
       lastRailwayError = safeErrorMsg;
@@ -2075,12 +2075,22 @@
     setRailwayFeedback("Sending test notification to Discord...", "info");
     emitEvent("connectionChange", buildRailwaySnapshot());
 
-    const result = await executeRailwayFarmAction(
-      { action: "test_alarm" },
-      "Test notification sent to Discord! Check your assigned channel."
-    );
+    const result = await executeRailwayFarmAction({ action: "test_alarm" }, null);
     if (result.ok) {
-      setRailwayFeedback("Test notification sent to Discord! Check your assigned channel.", "success");
+      const delivery = result.payload && result.payload.testAlarmDelivery;
+      if (delivery && delivery.hasPingTarget === false) {
+        const noTargetMsg = `Sent to #${delivery.channelName || "channel"}, but no user or role is saved to ping. Pick a person or paste their Discord User ID in Section D and click Save assignment.`;
+        setRailwayFeedback(noTargetMsg, "warning");
+        emitToast("warning", "No @ping assigned", noTargetMsg);
+      } else if (delivery && delivery.channelName) {
+        const deliveredMsg = `Test notification sent to #${delivery.channelName} (${delivery.pingMention}).`;
+        setRailwayFeedback(deliveredMsg, "success");
+        emitToast("success", "Discord ping sent", deliveredMsg);
+      } else {
+        const fallbackMsg = "Test notification sent to Discord! Check your assigned channel.";
+        setRailwayFeedback(fallbackMsg, "success");
+        emitToast("success", "Discord ping sent", fallbackMsg);
+      }
     } else {
       setRailwayFeedback(result.error || "Could not send test Discord notification.", "error");
     }

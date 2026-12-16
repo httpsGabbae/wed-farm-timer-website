@@ -884,9 +884,17 @@
         }
 
         if (draftField === "assignChannelId") {
-          uiState.discordDrafts.assignMemberId = "";
-          uiState.discordDrafts.assignManualUserId = "";
-          uiState.discordDrafts.assignRoleId = "";
+          const previousOption = targetElement.querySelector(
+            `option[value="${CSS.escape(String(engine.getSnapshot().railway.currentFarmMeta.channelId || ""))}"]`
+          );
+          const selectedOption = targetElement.selectedOptions ? targetElement.selectedOptions[0] : null;
+          const previousGuildId = previousOption ? previousOption.dataset.guildId : "";
+          const nextGuildId = selectedOption ? selectedOption.dataset.guildId : "";
+          if (previousGuildId && nextGuildId && previousGuildId !== nextGuildId) {
+            uiState.discordDrafts.assignMemberId = "";
+            uiState.discordDrafts.assignManualUserId = "";
+            uiState.discordDrafts.assignRoleId = "";
+          }
           renderActiveView(engine.getSnapshot());
           return;
         }

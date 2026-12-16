@@ -1669,7 +1669,7 @@
       })),
     ];
 
-    const showManualUserIdInput = !(discordTargets.membersIntentEnabled && guildMembers.length > 0);
+    const showManualUserIdInput = true;
     return {
       effectiveChannelId: effectiveChannel ? String(effectiveChannel.channelId) : "",
       channelOptions,
@@ -1763,6 +1763,32 @@
             <div class="rr-sync-metric-box">
               <span class="rr-field-label">Active Discord farm</span>
               <strong>${escapeHtml(railway.activeFarmName || "None linked")}</strong>
+            </div>
+            <div class="rr-sync-metric-box">
+              <span class="rr-field-label">Saved ping target</span>
+              <strong>${escapeHtml(
+                !railway.isConnected
+                  ? "None"
+                  : (() => {
+                      const savedChannel = (railway.discordTargets.channels || []).find(
+                        (ch) => String(ch.channelId) === String(railway.currentFarmMeta.channelId || "")
+                      );
+                      const channelLabel = savedChannel ? `#${savedChannel.channelName}` : "Channel";
+                      if (railway.currentFarmMeta.farmMode === "crew" && railway.currentFarmMeta.pingRoleId) {
+                        const savedRole = (railway.discordTargets.roles || []).find(
+                          (r) => String(r.roleId) === String(railway.currentFarmMeta.pingRoleId)
+                        );
+                        return `${channelLabel} · ${savedRole ? `@${savedRole.roleName}` : `Role ${railway.currentFarmMeta.pingRoleId}`}`;
+                      }
+                      if (railway.currentFarmMeta.ownerUserId) {
+                        const savedMember = (railway.discordTargets.members || []).find(
+                          (m) => String(m.userId) === String(railway.currentFarmMeta.ownerUserId)
+                        );
+                        return `${channelLabel} · ${savedMember ? `@${savedMember.displayName}` : `User ${railway.currentFarmMeta.ownerUserId}`}`;
+                      }
+                      return `${channelLabel} · No @ping (channel only)`;
+                    })()
+              )}</strong>
             </div>
             <div class="rr-sync-metric-box">
               <span class="rr-field-label">Last synced</span>
@@ -1965,7 +1991,7 @@
                     value: assignManualUserIdValue,
                     inputMode: "numeric",
                     placeholder: "e.g. 123456789012345678",
-                    hint: "Enable Server Members Intent in Discord Developer Portal to populate the member dropdown.",
+                    hint: "Paste a Discord User ID if the person is not listed in the dropdown above.",
                     data: { "draft-field": "assignManualUserId" },
                   })
                 : ""
