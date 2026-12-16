@@ -1721,6 +1721,18 @@
             ${
               railway.isConnected
                 ? renderButton({
+                    label: railway.isSyncInFlight ? "Sending..." : "Test Discord notification",
+                    variant: "primary",
+                    size: "sm",
+                    icon: "notifications",
+                    disabled: railway.isSyncInFlight,
+                    data: { action: "railway-test-notification" },
+                  })
+                : ""
+            }
+            ${
+              railway.isConnected
+                ? renderButton({
                     label: railway.isSyncInFlight ? "Syncing..." : "Refresh now",
                     variant: "secondary",
                     size: "sm",
@@ -1974,6 +1986,14 @@
                 type: "submit",
                 variant: "primary",
                 disabled: railway.isSyncInFlight,
+              })}
+              ${renderButton({
+                label: railway.isSyncInFlight ? "Sending..." : "Test Discord notification",
+                type: "button",
+                variant: "secondary",
+                icon: "notifications",
+                disabled: railway.isSyncInFlight,
+                data: { action: "railway-test-notification" },
               })}
             </div>
           </form>

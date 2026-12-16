@@ -2064,6 +2064,30 @@
     return { ok: true };
   }
 
+  async function sendInstantDiscordTestPing() {
+    if (!isRailwayConnected()) {
+      const errorMessage = "Connect to your Railway Discord bot and select a farm first.";
+      setRailwayFeedback(errorMessage, "error");
+      emitToast("error", "Not connected", errorMessage);
+      return { ok: false, error: errorMessage };
+    }
+
+    setRailwayFeedback("Sending test notification to Discord...", "info");
+    emitEvent("connectionChange", buildRailwaySnapshot());
+
+    const result = await executeRailwayFarmAction(
+      { action: "test_alarm" },
+      "Test notification sent to Discord! Check your assigned channel."
+    );
+    if (result.ok) {
+      setRailwayFeedback("Test notification sent to Discord! Check your assigned channel.", "success");
+    } else {
+      setRailwayFeedback(result.error || "Could not send test Discord notification.", "error");
+    }
+    emitEvent("connectionChange", buildRailwaySnapshot());
+    return result;
+  }
+
   async function executeWipeReset() {
     notifiedReadyCycleKeys.clear();
     notifiedWarningCycleKeys.clear();
@@ -2489,6 +2513,7 @@
     setDiscordWebhookUrl,
     requestBrowserNotificationPermission,
     triggerTestAlarm,
+    sendInstantDiscordTestPing,
     executeWipeReset,
     setUiPreferences,
     setScreenshotTargetTable,

@@ -794,6 +794,10 @@
       }
 
       /* Railway & Discord controls */
+      if (actionName === "railway-test-notification") {
+        engine.sendInstantDiscordTestPing();
+        return;
+      }
       if (actionName === "railway-refresh") {
         engine.refreshRailwayState();
         return;
